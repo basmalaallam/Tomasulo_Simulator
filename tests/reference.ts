@@ -1,6 +1,6 @@
 import { createRegisterFile } from '../src/engine/common';
 import { branchTaken, computeAlu } from '../src/engine/isa';
-import { createMemory, readValue, writeValue } from '../src/engine/memory/memory';
+import { createMemory, loadValue, writeValue } from '../src/engine/memory/memory';
 import type { Program, SimConfig } from '../src/engine/types';
 
 /**
@@ -30,7 +30,7 @@ export function referenceRun(program: Program, config: SimConfig, maxSteps = 100
         set(i.dest!, computeAlu(i.opcode, get(i.src1), i.imm!));
         break;
       case 'load':
-        set(i.dest!, readValue(memory, get(i.src1) + i.imm!, i.memKind!));
+        set(i.dest!, loadValue(memory, get(i.src1) + i.imm!, i.memKind!));
         break;
       case 'store':
         writeValue(memory, get(i.src1) + i.imm!, i.memKind!, get(i.src2));

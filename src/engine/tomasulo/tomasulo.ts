@@ -2,7 +2,7 @@ import { accessCache, blocksOf, createCache } from '../cache/cache';
 import { bits, createPredictor, predict, updatePredictor } from '../branchPredictor/predictor';
 import { cloneRegs, createRegisterFile, fmtNum, hex, newDynInst, setPhase } from '../common';
 import { GROUP_LABEL, GROUP_OF_CLASS, GROUP_TAG_PREFIX, MEM_WIDTH, branchTaken, computeAlu, regName } from '../isa';
-import { checkRange, createMemory, rangesOverlap, readValue, writeValue } from '../memory/memory';
+import { checkRange, createMemory, loadValue, rangesOverlap, writeValue } from '../memory/memory';
 import {
   SimulationError,
   type CacheState,
@@ -388,7 +388,7 @@ export class TomasuloEngine implements Simulator {
     inst.cacheHit = res.hit;
     inst.state = 'memory';
     inst.waitReason = null;
-    if (inst.cls === 'load') inst.result = readValue(this.memory, inst.address!, this.instrOf(inst).memKind!);
+    if (inst.cls === 'load') inst.result = loadValue(this.memory, inst.address!, this.instrOf(inst).memKind!);
     const bs = this.config.cache.blockSize;
     for (const b of res.blocks) {
       const range = `${hex(b.block * bs)}-${hex(b.block * bs + bs - 1)}`;

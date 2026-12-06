@@ -2,7 +2,7 @@ import { accessCache, createCache } from '../cache/cache';
 import { bits, createPredictor, predict, updatePredictor } from '../branchPredictor/predictor';
 import { createRegisterFile, fmtNum, hex, newDynInst, setPhase } from '../common';
 import { MEM_WIDTH, branchTaken, computeAlu, regName } from '../isa';
-import { checkRange, createMemory, readValue, writeValue } from '../memory/memory';
+import { checkRange, createMemory, loadValue, writeValue } from '../memory/memory';
 import {
   SimulationError,
   type CacheState,
@@ -39,7 +39,9 @@ import {
  *    program order (an instruction stalled in ID blocks everything behind it).
  *  - Forwarding is always on. A value can be used in EX in the cycle after it
  *    is produced: ALU/FP results after the last EX cycle, load data after the
- *    last MEM cycle. A store needs its data only when it enters MEM.
+ *    last MEM cycle. A store needs its data only when it enters MEM; the
+ *    producer of that data is fixed in ID, so a younger instruction that
+ *    writes the same register later cannot change what the store writes.
  *  - RAW: an instruction waits in ID until every source register is ready.
  *  - WAW: an instruction also waits in ID until any older instruction writing
  *    the same register has produced its result, so the older one always
@@ -68,6 +70,15 @@ interface Slot {
   exCount: number;
   stalled: boolean;
   note: string | null;
+  /**
+   * Stores only: where the data comes from, fixed in ID (program order).
+   * storeFrom = the older instruction that produces the data (null = it was
+   * already in the register file, and storeData holds that value). The data
+   * is not re-read from the register file later, because a younger
+   * instruction may have overwritten the register by then (WAR).
+   */
+  storeFrom: DynInst | null;
+  storeData: number;
 }
 
 const UNIT_OF: Record<string, { unit: string; prefix: string }> = {
@@ -258,12 +269,10 @@ export class PipelineEngine implements Simulator {
           this.stall(s, c, `the data cache port is used by #${portUser.inst.id} (structural hazard)`, 'Memory port busy (EX)');
           continue;
         }
-        if (s.instr.cls === 'store') {
-          const w = this.writersOf(s.instr.src2!, s).find((o) => !PipelineEngine.resultReady(o.inst, c));
-          if (w) {
-            this.stall(s, c, `store data ${regName(s.instr.src2)} is not ready yet (#${w.inst.id})`, 'Store data not ready (EX)');
-            continue;
-          }
+        const w = s.storeFrom;
+        if (s.instr.cls === 'store' && w && !PipelineEngine.resultReady(w, c)) {
+          this.stall(s, c, `store data ${regName(s.instr.src2)} is not ready yet (#${w.id})`, 'Store data not ready (EX)');
+          continue;
         }
       }
       this.enterMEM(s, c, isMem);
@@ -290,9 +299,15 @@ export class PipelineEngine implements Simulator {
     s.inst.cacheHit = res.hit;
     s.inst.state = 'memory';
     if (s.instr.cls === 'load') {
-      s.inst.result = readValue(this.memory, addr, s.instr.memKind!);
+      s.inst.result = loadValue(this.memory, addr, s.instr.memKind!);
     } else {
-      const data = this.valueOf(s.instr.src2!, s);
+      const w = s.storeFrom;
+      let data = s.storeData;
+      if (w) {
+        data = w.result!;
+        this.forwards++;
+        this.log(c, 'forward', `${regName(s.instr.src2)} = ${fmtNum(data)} forwarded from #${w.id} to store #${s.inst.id}.`, s.inst.id);
+      }
       writeValue(this.memory, addr, s.instr.memKind!, data);
       s.inst.result = data;
     }
@@ -337,9 +352,18 @@ export class PipelineEngine implements Simulator {
         s.inst.result = computeAlu(instr.opcode, src(instr.src1), instr.imm!);
         break;
       case 'load':
-      case 'store':
         s.inst.address = src(instr.src1) + instr.imm!;
         break;
+      case 'store': {
+        s.inst.address = src(instr.src1) + instr.imm!;
+        // Fix the data source now, in program order (see Slot.storeFrom).
+        const r = instr.src2!;
+        const writers = this.writersOf(r, s);
+        s.storeFrom = writers.length ? writers[writers.length - 1].inst : null;
+        s.storeData = s.storeFrom || (r.kind === 'R' && r.index === 0) ? 0 : this.regs[r.kind][r.index].value;
+        s.inst.sources.push({ reg: regName(r), tag: null, producerId: s.storeFrom?.id ?? null, role: 'k' });
+        break;
+      }
       case 'branch':
         s.inst.actualTaken = null;
         s.inst.result = branchTaken(instr.opcode, src(instr.src1), src(instr.src2)) ? 1 : 0;
@@ -429,7 +453,7 @@ export class PipelineEngine implements Simulator {
     }
     setPhase(inst, c, 'IF', instr.cls === 'branch' ? `predicted ${inst.predictedTaken ? 'taken' : 'not taken'}` : undefined);
     this.insts.push(inst);
-    this.flight.push({ inst, instr, stage: 'IF', left: 1, unit: '', exCount: 0, stalled: false, note: null });
+    this.flight.push({ inst, instr, stage: 'IF', left: 1, unit: '', exCount: 0, stalled: false, note: null, storeFrom: null, storeData: 0 });
   }
 
   private finishCycle(c: number) {

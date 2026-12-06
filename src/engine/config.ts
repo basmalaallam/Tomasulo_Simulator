@@ -79,6 +79,7 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
       if (!isInt(idx) || idx < 0 || idx > 31) issues.push({ field: `initialRegisters.${kind}`, message: `${kind}${k} is not a valid register` });
       if (typeof v !== 'number' || !Number.isFinite(v)) issues.push({ field: `initialRegisters.${kind}.${k}`, message: `${kind}${k} must be a finite number` });
       if (kind === 'R' && !Number.isInteger(v)) issues.push({ field: `initialRegisters.R.${k}`, message: `R${k} must be an integer` });
+      else if (kind === 'R' && !Number.isSafeInteger(v)) issues.push({ field: `initialRegisters.R.${k}`, message: `R${k} must be between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER} (2^53 - 1)` });
       if (kind === 'R' && idx === 0 && v !== 0) issues.push({ field: 'initialRegisters.R.0', message: 'R0 is hard-wired to 0' });
     }
   }
@@ -91,6 +92,10 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
     }
     if (typeof m.value !== 'number' || !Number.isFinite(m.value)) {
       issues.push({ field: `initialMemory.${i}`, message: `Memory init #${i + 1}: value must be a finite number` });
+    } else if (m.kind === 'dword' && !Number.isSafeInteger(m.value)) {
+      issues.push({ field: `initialMemory.${i}`, message: `Memory init #${i + 1}: a 64-bit integer must be a whole number between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER} (2^53 - 1)` });
+    } else if (m.kind === 'word' && (!Number.isInteger(m.value) || m.value < -2147483648 || m.value > 2147483647)) {
+      issues.push({ field: `initialMemory.${i}`, message: `Memory init #${i + 1}: a 32-bit word must be a whole number between -2147483648 and 2147483647` });
     }
   });
   return issues;

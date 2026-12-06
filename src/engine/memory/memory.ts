@@ -91,6 +91,32 @@ export function readValue(mem: Uint8Array, address: number, kind: MemInitKind): 
   return decodeValue(kind, mem.subarray(address, address + w));
 }
 
+/**
+ * Integer registers are JavaScript numbers, which hold integers exactly only
+ * up to +-(2^53 - 1). Values outside that range are rejected with an error
+ * instead of being rounded silently.
+ */
+export const MAX_EXACT_INT = Number.MAX_SAFE_INTEGER;
+
+export function checkExactInt(value: number | bigint, where: string): void {
+  const ok = typeof value === 'bigint' ? value <= BigInt(MAX_EXACT_INT) && value >= -BigInt(MAX_EXACT_INT) : Number.isSafeInteger(value);
+  if (!ok) {
+    throw new SimulationError(
+      `${where}: the integer ${value} is outside the supported range +-${MAX_EXACT_INT} (2^53 - 1). Integer registers hold values exactly only inside this range, so the simulation stops instead of rounding.`,
+    );
+  }
+}
+
+/** Load used by the engines: like readValue, but a 64-bit integer that a register cannot hold exactly is an error. */
+export function loadValue(mem: Uint8Array, address: number, kind: MemInitKind): number {
+  if (kind === 'dword') {
+    checkRange(mem, address, 8);
+    const raw = new DataView(mem.buffer, mem.byteOffset + address, 8).getBigInt64(0, true);
+    checkExactInt(raw, `LD from address ${address}`);
+  }
+  return readValue(mem, address, kind);
+}
+
 export function writeValue(mem: Uint8Array, address: number, kind: MemInitKind, value: number): void {
   const w = MEM_WIDTH[kind];
   checkRange(mem, address, w);

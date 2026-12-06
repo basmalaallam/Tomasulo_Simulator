@@ -14,8 +14,9 @@ import type { CacheConfig, CacheLine, CacheState } from '../types';
  *                           miss: hitLatency + missPenalty (per missing block;
  *                           an aligned access touches exactly one block)
  *  - Replacement          = an empty line first, otherwise the least recently
- *                           used line. Lines whose block is being used by the
- *                           other memory port are never chosen.
+ *                           used line. Never chosen: lines whose block the
+ *                           other memory port is using, and lines holding a
+ *                           block the same (misaligned) access needs.
  *
  * The cache keeps tags only; the bytes shown for a line are read from memory
  * (identical, because of write-through).
@@ -78,8 +79,19 @@ export function accessCache(
 ): CacheAccessResult | null {
   const wanted = blocksOf(address, width, cache.blockSize);
   const missing = wanted.filter((b) => !cache.lines.some((l) => l.valid && l.block === b));
-  const replaceable = cache.lines.filter((l) => !l.valid || !busyBlocks.has(l.block));
-  if (missing.length > 0 && replaceable.length === 0) return null;
+  // Lines that may NOT be replaced: blocks used by the other memory port, and
+  // blocks this same access needs (a misaligned access can touch two blocks;
+  // loading one must not throw out the other).
+  let keep = new Set([...busyBlocks, ...wanted]);
+  const usable = (k: Set<number>) => cache.lines.filter((l) => !l.valid || !k.has(l.block));
+  if (usable(keep).length < missing.length) {
+    // Not enough free lines because the other port holds them: wait for it.
+    if (cache.numLines >= wanted.length) return null;
+    // The cache has fewer lines than this access has blocks (e.g. 1 line and
+    // a misaligned access): its own blocks have to replace each other.
+    keep = new Set(busyBlocks);
+    if (usable(keep).length === 0) return null;
+  }
 
   const blocks: BlockAccess[] = [];
   for (const b of wanted) {
@@ -93,7 +105,7 @@ export function accessCache(
       continue;
     }
     // Miss: use an empty line, otherwise the least recently used allowed line.
-    const candidates = cache.lines.filter((l) => !l.valid || !busyBlocks.has(l.block));
+    const candidates = usable(keep); // never empty: checked above
     const victim = candidates.find((l) => !l.valid) ?? candidates.reduce((a, c) => (c.lastUsed < a.lastUsed ? c : a));
     const evictedBlock = victim.valid ? victim.block : null;
     if (evictedBlock !== null) cache.evictions++;

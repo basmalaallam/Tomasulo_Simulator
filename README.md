@@ -101,6 +101,7 @@ GROUP_INFO.txt            team members template
 * **CDB:** one bus. The oldest finished instruction broadcasts first; the others wait and retry next cycle.
 * **Loads and stores (Lecture 13):** the effective address is computed at issue, in program order (the base register must be ready). A load is not issued while it overlaps an older store still in a buffer (RAW); a store is not issued while it overlaps an older load (WAR) or store (WAW) still in a buffer. No store-to-load forwarding.
 * **Memory ports:** at most two loads/stores use the cache at the same time, always on different cache blocks.
+* **Integers:** exact within ±(2⁵³ − 1); larger values are rejected with an error, never rounded.
 * **Cache:** fully associative, LRU, write-through with write-allocate (no dirty lines, so the cache never disagrees with memory), starts empty. Hit = hit latency; miss = hit latency + miss penalty. Memory starts with random values 1–10 (seeded).
 * **Branches:** one 2-bit counter starting at 11, updated once per resolved branch. Instructions after an unresolved branch are issued but may not execute. On a misprediction they are flushed and the register status is restored from a checkpoint, so the wrong path never changes registers, memory or the cache.
 * **Regular pipeline:** IF-ID-EX-MEM-WB, in order, forwarding always on, pipelined INT / FP-ADD / FP-MUL / FP-DIV units (DIV.D included), one memory access at a time, one register write-back per cycle, branches resolved at the end of EX with an IF/ID flush.

@@ -40,8 +40,13 @@ function stripComment(line: string): string {
 function parseNumber(text: string): number {
   const neg = text.startsWith('-');
   const body = text.replace(/^[+-]/, '');
-  const v = /^0x/i.test(body) ? parseInt(body.slice(2), 16) : parseInt(body, 10);
-  return neg ? -v : v;
+  // BigInt reads the digits exactly, so a value too large for a register is
+  // rejected instead of being rounded (2^53 + 1 would become 2^53).
+  const exact = BigInt(/^0x/i.test(body) ? body : body.replace(/^0+(?=\d)/, '')) * (neg ? -1n : 1n);
+  if (exact > BigInt(Number.MAX_SAFE_INTEGER) || exact < -BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new LineError(`The number ${text} is too large: integers must be between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER} (2^53 - 1)`);
+  }
+  return Number(exact);
 }
 
 class LineError extends Error {}

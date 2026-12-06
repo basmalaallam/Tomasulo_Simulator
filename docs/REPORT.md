@@ -168,7 +168,7 @@ There is **one CDB**, so one result is broadcast per cycle. If several instructi
   * Block number = ⌊address / block size⌋.
   * Access time: **hit latency** on a hit, **hit latency + miss penalty** on a miss. A misaligned access that touches two blocks pays one penalty per missing block.
 * **Write policy: write-through with write-allocate.** A store writes memory and brings its block into the cache. We chose this because the cache never holds data that memory does not have: there are no dirty lines and no write-backs on eviction. This makes the cache easy to show and to check, and the same miss rule applies to loads and stores.
-* **Two memory ports:** at most two loads/stores access the cache at the same time, and the two must use **different blocks**. A second access to a block already being used waits (test E), then usually hits. A block in use by one port is never chosen for replacement by the other. If no line can be replaced, the access waits (test M).
+* **Two memory ports:** at most two loads/stores access the cache at the same time, and the two must use **different blocks**. A second access to a block already being used waits (test E), then usually hits. A block in use by one port is never chosen for replacement by the other, and a misaligned access that touches two blocks never replaces one of its own blocks to load the other. If no line can be replaced, the access waits (test M).
 * The GUI shows the two ports, the blocks they use, and lines that are still "filling".
 
 ## 11. Address clashes (Lecture 13, Part 2)
@@ -235,6 +235,7 @@ The engine is tested without the GUI (Vitest):
 | `parser.test.ts` | 13 | official example, labels, comments, `#`, negative/hex offsets, register checks, line-numbered errors, BNEZ/BEQZ, `.S` rejected, all 16 required instructions |
 | `memory-cache.test.ts` | 15 | byte layout, every width, range errors, overlap, random memory (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, 2-bit counter |
 | `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
+| `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), integer limits (LD/SD, ADDI, parser, configuration) |
 
 Compliance tests:
 
@@ -270,7 +271,7 @@ At the end of each run:
 
 ## 16. Results
 
-Test run: **147 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
+Test run: **171 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
 Cycles for every built-in program with the default configuration, measured by the simulator:
 
@@ -314,17 +315,18 @@ Cycles for every built-in program with the default configuration, measured by th
 | Store completion | A store writes memory in the cycle after its cache access ends, without the CDB |
 | Branches | Integer stations, branch latency, resolve in their last execute cycle, no CDB |
 | Fetch | The queue refills along the predicted path every cycle; the branch target is known at fetch |
+| Pipeline store data | The producer of a store's data is fixed in ID (program order). A younger instruction that overwrites the register later cannot change what the store writes (WAR). |
 | Pipeline WB conflicts | Only one register write per cycle; the younger instruction waits in MEM (shown as a stall) |
-| Integers | Exact up to ±2⁵³ (JavaScript numbers); LW sign-extends 32 bits; LD/SD use 64-bit encoding |
+| Integers | R registers are JavaScript numbers, exact for ±(2⁵³ − 1). Anything outside that range is **rejected with an error, never rounded**: immediates/offsets in the parser, initial registers and memory in Configuration, an LD of a larger 64-bit value, and ADDI/SUBI results. LW sign-extends 32 bits. |
 | Safety | The run stops after a cycle limit (default 5000) with a message |
 
 ## 18. Limitations
 
 * No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.
 * The cache stores tags only and reads data from memory, which gives the same result under write-through. Write-back is not offered.
-* Integer overflow beyond ±2⁵³ is not modelled.
+* Integers are not full 64-bit: values outside ±(2⁵³ − 1) stop the simulation with an error (they are never rounded silently). The requirements ask for LD/SD but do not specify exact 64-bit arithmetic.
 * The GUI keeps a snapshot of every cycle in memory. This is fine for course-sized programs and the 5000-cycle limit.
 
 ## 19. Conclusion
 
-The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 147 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 171 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.

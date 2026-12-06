@@ -1,4 +1,5 @@
 import type { InstrClass, LatencyKey, MemKind, Opcode, RegKind, RegRef, StationGroup } from './types';
+import { SimulationError } from './types';
 
 /** Operand layout of an instruction, used by the parser. */
 export type OperandFormat = 'fp3' | 'intImm' | 'load' | 'store' | 'branch' | 'branchZ';
@@ -84,14 +85,21 @@ export function regName(r: RegRef | undefined): string {
   return r ? `${r.kind}${r.index}` : '';
 }
 
+function exactInt(v: number, opcode: Opcode): number {
+  if (!Number.isSafeInteger(v)) {
+    throw new SimulationError(`${opcode}: the result ${v} is outside the supported integer range +-${Number.MAX_SAFE_INTEGER} (2^53 - 1)`);
+  }
+  return v;
+}
+
 export function computeAlu(opcode: Opcode, a: number, b: number): number {
   switch (opcode) {
     case 'ADD.D': return a + b;
     case 'SUB.D': return a - b;
     case 'MUL.D': return a * b;
     case 'DIV.D': return a / b;
-    case 'ADDI': return Math.trunc(a + b);
-    case 'SUBI': return Math.trunc(a - b);
+    case 'ADDI': return exactInt(a + b, opcode);
+    case 'SUBI': return exactInt(a - b, opcode);
     default:
       throw new Error(`computeAlu: ${opcode} is not an ALU operation`);
   }
