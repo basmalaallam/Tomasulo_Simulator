@@ -1,6 +1,6 @@
 ; WAW dependency
 ; A slow DIV.D and a fast ADD.D both write F2; the ADD.D finishes first.
-; Initial values (set them in Configuration, or load this example from the Test programs page): F0=40, F4=4, F6=3, F8=4
+; Initial values (set them in Configuration, or load this example from the Test programs page): F0=40, F4=4, F6=3, F8=4.
 DIV.D F2, F0, F4    ; slow write to F2
 ADD.D F2, F6, F8    ; fast write to F2 (final value)
 ADD.D F10, F2, F6   ; must read the ADD.D result

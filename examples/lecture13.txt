@@ -1,0 +1,9 @@
+; Lecture 13 loop (SUBI / BNEZ)
+; The loop from Lecture 13: multiply 10 doubles (addresses 80 down to 8) by F2 = 1.33.
+; Initial values (set them in Configuration, or load this example from the Test programs page): R1=80, F2=1.33.
+LOOP:
+L.D F0, 0(R1)
+MUL.D F4, F0, F2
+S.D F4, 0(R1)
+SUBI R1, R1, #8
+BNEZ R1, LOOP

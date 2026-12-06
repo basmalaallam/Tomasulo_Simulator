@@ -19,7 +19,7 @@ export function R(sim: Simulator, i: number): number {
 export function F(sim: Simulator, i: number): number {
   return sim.snapshot().regs.F[i].value;
 }
-export function mem(sim: Simulator, address: number, kind: 'word' | 'dword' | 'single' | 'double'): number {
+export function mem(sim: Simulator, address: number, kind: 'word' | 'dword' | 'double'): number {
   return readValue(sim.snapshot().memory, address, kind);
 }
 export function byText(sim: Simulator, text: string, nth = 0): DynInst {

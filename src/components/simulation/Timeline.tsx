@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut } from 'lucide-react';
 import type { DynInst, PhaseKind, SimMode } from '../../engine/types';
 import { useSim } from '../../store/simStore';
-import { PHASE_META, PIPELINE_LEGEND, TOMASULO_LEGEND, at, instStatusAt } from '../../utils/view';
+import { PHASE_META, PIPELINE_LEGEND, TOMASULO_LEGEND, at, cellLabel, instStatusAt, phaseAt } from '../../utils/view';
 import { Badge, Tooltip, type TipState } from '../common/ui';
 import { fmtNum, hex } from '../../engine/common';
 
@@ -18,9 +18,9 @@ export function segments(inst: DynInst, upTo: number): Segment[] {
   for (const p of inst.phases) {
     if (p.cycle > upTo) break;
     const last = out[out.length - 1];
-    if (last && last.kind === p.kind && last.to === p.cycle - 1 && (last.detail === p.detail || p.kind === 'exec' || p.kind === 'mem' || p.kind === 'stall')) {
+    if (last && last.kind === p.kind && last.to === p.cycle - 1 && (last.detail === p.detail || p.kind === 'exec' || p.kind === 'EX' || p.kind === 'mem' || p.kind === 'MEM' || p.kind === 'stall')) {
       last.to = p.cycle;
-      if (p.kind !== 'exec') last.detail = p.detail;
+      if (p.kind !== 'exec' && p.kind !== 'EX') last.detail = p.detail;
     } else out.push({ kind: p.kind, from: p.cycle, to: p.cycle, detail: p.detail });
   }
   return out;
@@ -146,7 +146,7 @@ export function Timeline({ insts, mode, cycle, lastCycle, selectedId, related }:
                               </div>
                               {sg.detail && <div className="tt-row">{sg.detail}</div>}
                               <div className="tt-row" style={{ marginTop: 4, fontSize: 11.5 }}>{PHASE_META[sg.kind].desc}</div>
-                              {inst.address !== null && (sg.kind === 'mem' || sg.kind === 'addr') && <div className="tt-row mono">address {hex(inst.address)}</div>}
+                              {inst.address !== null && (sg.kind === 'mem' || sg.kind === 'MEM') && <div className="tt-row mono">address {hex(inst.address)}</div>}
                               {sg.kind === 'write' && <div className="tt-row mono">value {fmtNum(inst.result)}</div>}
                             </>
                           ),
@@ -171,6 +171,59 @@ export function Timeline({ insts, mode, cycle, lastCycle, selectedId, related }:
         </div>
       </div>
       <Tooltip tip={tip} />
+    </div>
+  );
+}
+
+/**
+ * Timing sequence table in the format of the Tutorial 2 answers: one row per
+ * instruction, one column per clock cycle, the stage name in each cell
+ * (IF, ID, EX / A1.. / M1.. / D1.., MEM, WB, s = stall, X = flushed).
+ */
+export function TimingTable({ insts, mode, cycle, lastCycle, selectedId }: { insts: DynInst[]; mode: SimMode; cycle: number; lastCycle: number; selectedId: number | null }) {
+  const select = useSim((s) => s.select);
+  const cols = Math.max(lastCycle, cycle, 1);
+  if (!insts.length) return <div className="empty"><b>No instruction yet.</b>Press <span className="kbd">→</span> to advance one cycle.</div>;
+  return (
+    <div className="table-wrap" style={{ maxHeight: 480 }}>
+      <table className="t timing">
+        <thead>
+          <tr>
+            <th style={{ position: 'sticky', left: 0, zIndex: 3, background: 'var(--surface)' }}>Instruction</th>
+            {Array.from({ length: cols }, (_, k) => (
+              <th key={k} className="num" style={{ color: k + 1 === cycle ? 'var(--accent)' : undefined }}>{k + 1}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {insts.map((i) => {
+            const flushed = i.flushedCycle !== null && i.flushedCycle <= cycle;
+            return (
+              <tr key={i.id} className={`clickable ${i.id === selectedId ? 'sel' : ''} ${flushed ? 'flushed' : ''}`} onClick={() => select(i.id === selectedId ? null : i.id)}>
+                <td className="mono" style={{ position: 'sticky', left: 0, zIndex: 2, background: 'var(--surface)', whiteSpace: 'nowrap' }}>
+                  {i.text}
+                  {flushed && <span className="faint"> (wrong path)</span>}
+                </td>
+                {Array.from({ length: cols }, (_, k) => {
+                  const c = k + 1;
+                  const p = c <= cycle ? phaseAt(i, c) : undefined;
+                  const label = cellLabel(p);
+                  return (
+                    <td key={c} className={`mono cell ${p ? `tc-${p.kind}` : ''} ${c === cycle ? 'cur' : ''}`} title={p ? `${PHASE_META[p.kind].label}${p.detail ? ': ' + p.detail : ''}` : undefined}>
+                      {label}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="faint" style={{ padding: '6px 12px', fontSize: 11.5 }}>
+        {mode === 'pipeline'
+          ? 'IF / ID / EX (integer & address) / A1.. (FP add-sub) / M1.. (FP multiply) / D1.. (FP divide) / MEM / WB · s = stall · X = flushed. Hover a cell for the reason.'
+          : 'IS = issue · · = waiting · EX = execute · M = cache access · WR = write result on the CDB · C = store writes memory · s = cannot issue · X = flushed. Hover a cell for the reason.'}
+      </div>
     </div>
   );
 }

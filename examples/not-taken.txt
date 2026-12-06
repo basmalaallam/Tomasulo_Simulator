@@ -1,5 +1,5 @@
-; Branch not taken
-; BNE compares equal registers and falls through; the default predictor (Weakly Not Taken) is right.
+; Branch not taken (mispredicted)
+; BNE compares equal registers and falls through, but the bits start at 11 so it is predicted taken.
 ADDI R1, R0, #5
 ADDI R2, R0, #5
 BNE R1, R2, SKIP    ; not taken

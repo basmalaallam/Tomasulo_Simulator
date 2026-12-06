@@ -7,18 +7,15 @@ export const DEFAULT_CONFIG: SimConfig = {
     fpMul: 10,
     fpDiv: 40,
     intAlu: 1,
-    load: 1,
-    store: 1,
     branch: 1,
   },
   stations: { fpAdd: 3, fpMul: 2, int: 3, load: 3, store: 3 },
   queueSize: 8,
-  cdbCount: 1,
-  cdbPolicy: 'oldest',
   cache: { size: 64, blockSize: 16, hitLatency: 1, missPenalty: 10 },
   memorySize: 1024,
-  predictorInitial: 1,
-  pipelineForwarding: true,
+  randomMemory: 'double',
+  memorySeed: 702,
+  predictorInitial: 3,
   maxCycles: 5000,
   initialRegisters: { R: {}, F: {} },
   initialMemory: [],
@@ -40,13 +37,13 @@ export const LIMITS = {
   latency: { min: 1, max: 1000 },
   stations: { min: 1, max: 16 },
   queue: { min: 1, max: 64 },
-  cdb: { min: 1, max: 4 },
   cacheSize: { min: 1, max: 65536 },
   blockSize: { min: 1, max: 4096 },
   hitLatency: { min: 1, max: 100 },
   missPenalty: { min: 0, max: 1000 },
   memorySize: { min: 64, max: 1 << 20 },
   maxCycles: { min: 10, max: 100000 },
+  seed: { min: 0, max: 2147483647 },
 };
 
 export function validateConfig(c: SimConfig): ConfigIssue[] {
@@ -58,13 +55,14 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
   (Object.keys(c.latencies) as LatencyKey[]).forEach((k) => range(`latencies.${k}`, c.latencies[k], LIMITS.latency, `Latency "${k}"`));
   (Object.keys(c.stations) as StationGroup[]).forEach((k) => range(`stations.${k}`, c.stations[k], LIMITS.stations, `Station count "${k}"`));
   range('queueSize', c.queueSize, LIMITS.queue, 'Instruction queue size');
-  range('cdbCount', c.cdbCount, LIMITS.cdb, 'CDB count');
   range('cache.size', c.cache.size, LIMITS.cacheSize, 'Cache size');
   range('cache.blockSize', c.cache.blockSize, LIMITS.blockSize, 'Block size');
   range('cache.hitLatency', c.cache.hitLatency, LIMITS.hitLatency, 'Hit latency');
   range('cache.missPenalty', c.cache.missPenalty, LIMITS.missPenalty, 'Miss penalty');
   range('memorySize', c.memorySize, LIMITS.memorySize, 'Memory size');
   range('maxCycles', c.maxCycles, LIMITS.maxCycles, 'Cycle limit');
+  range('memorySeed', c.memorySeed, LIMITS.seed, 'Random seed');
+  if (!['double', 'word', 'zero'].includes(c.randomMemory)) issues.push({ field: 'randomMemory', message: 'Unknown memory fill mode' });
   if (isInt(c.cache.blockSize) && !isPow2(c.cache.blockSize)) {
     issues.push({ field: 'cache.blockSize', message: 'Block size must be a power of two (1, 2, 4, 8, 16, ...)' });
   }
@@ -84,9 +82,11 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
       if (kind === 'R' && idx === 0 && v !== 0) issues.push({ field: 'initialRegisters.R.0', message: 'R0 is hard-wired to 0' });
     }
   }
-  const widths = { byte: 1, word: 4, dword: 8, single: 4, double: 8 } as const;
+  const widths = { byte: 1, word: 4, dword: 8, double: 8 } as const;
   c.initialMemory.forEach((m, i) => {
-    if (!isInt(m.address) || m.address < 0 || m.address + widths[m.kind] > c.memorySize) {
+    const w = widths[m.kind];
+    if (!w) issues.push({ field: `initialMemory.${i}`, message: `Memory init #${i + 1}: unknown type "${m.kind}"` });
+    else if (!isInt(m.address) || m.address < 0 || m.address + w > c.memorySize) {
       issues.push({ field: `initialMemory.${i}`, message: `Memory init #${i + 1}: address ${m.address} is outside memory (0..${c.memorySize - 1})` });
     }
     if (typeof m.value !== 'number' || !Number.isFinite(m.value)) {

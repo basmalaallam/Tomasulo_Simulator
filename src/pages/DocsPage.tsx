@@ -27,8 +27,8 @@ export function DocsPage() {
           <Ol
             items={[
               <><b>Write result.</b> Stores whose cache access ended in an earlier cycle commit to memory. Results that finished executing in an earlier cycle compete for the CDB; winners update waiting stations, registers (only if Qi still matches) and free their station.</>,
-              <><b>Execute.</b> Instructions are visited oldest first. An instruction starts only if all operands were available <i>before</i> this cycle and no older branch is unresolved. Loads/stores: address stage, then memory stage after the address-clash checks.</>,
-              <><b>Issue.</b> The queue head issues if a station of its group is free. A station freed in this cycle is reusable from the next cycle. Issue is skipped in a cycle in which a misprediction is detected.</>,
+              <><b>Execute.</b> Instructions are visited oldest first. An instruction starts only if all operands were available <i>before</i> this cycle and no older branch is unresolved. Loads/stores already have their address (computed at issue) and access the cache: at most two at a time, on different cache blocks.</>,
+              <><b>Issue.</b> The queue head issues if a station of its group is free. A station freed in this cycle is reusable from the next cycle. A load/store also needs its base register ready (its address is computed now, in program order) and no address clash with an older access still in a buffer. Issue is skipped in a cycle in which a misprediction is detected.</>,
               <><b>Fetch.</b> The instruction queue is refilled following the 2-bit predictor.</>,
             ]}
           />
@@ -42,22 +42,22 @@ export function DocsPage() {
         </Panel>
 
         <Panel title="Common Data Bus" icon={<Bus size={15} />}>
-          <P>By default there is one CDB, so one result is published per cycle. If several results are ready, the <b>oldest instruction</b> (smallest dynamic id = program order) wins; the others stay in their stations and retry in the next cycle. The alternative policy "first completed first" and more than one bus can be selected in Configuration. Stores and branches never use the CDB.</P>
+          <P>There is one CDB, so one result is published per cycle. If several results are ready, the <b>oldest instruction</b> (smallest dynamic id = program order) wins; the others stay in their stations and retry in the next cycle. Stores and branches never use the CDB.</P>
         </Panel>
 
         <Panel title="Memory, cache & address clashes" icon={<Database size={15} />}>
-          <P>Memory is a byte array (little-endian). LW/SW = 4-byte int, LD/SD = 8-byte int, L.S/S.S = 4-byte float, L.D/S.D = 8-byte double. Effective address = base + offset.</P>
-          <P>Data cache: fully associative, LRU, write-through with write-allocate, starts empty. Block = ⌊address / blockSize⌋. Access time = hit latency + miss penalty × missing blocks (an unaligned access can touch two blocks). A block still being filled counts as a hit but finishes with the fill.</P>
-          <P><b>Loads</b> wait while any older store has an unknown address. If older stores overlap the load's bytes, the load receives forwarded data from the youngest overlapping store when that store covers all of its bytes and its data is ready; otherwise it waits for that store to commit. <b>Stores</b> wait until every older load/store has a known address, older overlapping loads have read memory (WAR) and older overlapping stores have committed (WAW).</P>
+          <P>Memory is a byte array (little-endian). LW/SW = 4-byte int, LD/SD = 8-byte int, L.D/S.D = 8-byte double. Effective address = base + offset. Memory starts with random values 1–10 (seeded, so a run can be repeated); values given in the configuration override them.</P>
+          <P>Data cache: fully associative, LRU, write-through with write-allocate, starts empty. Block = ⌊address / blockSize⌋. Access time = hit latency on a hit, hit latency + miss penalty on a miss (per missing block; an unaligned access can touch two blocks). A block used by the other memory port is never replaced.</P>
+          <P><b>Address clashes (Lecture 13).</b> Addresses are computed at issue, in program order. A <b>load</b> is not issued while its bytes overlap an older store still in a store buffer (RAW). A <b>store</b> is not issued while its bytes overlap an older load (WAR) or store (WAW) still in a buffer. Because issue is in order, the instructions behind it wait too. There is no store-to-load forwarding.</P><P><b>Memory ports.</b> At most two loads/stores access the cache at the same time, and they must use different cache blocks.</P>
         </Panel>
 
         <Panel title="Branches: prediction without speculation" icon={<GitBranch size={15} />}>
-          <P>Fetch follows a per-branch 2-bit saturating counter (SNT 00 → WNT 01 → WT 10 → ST 11; predict taken when ≥ 10). Instructions after an unresolved branch are <b>issued</b> (they occupy stations and rename registers, and can capture CDB values) but are <b>not allowed to execute</b> until every older branch resolves. A checkpoint of the register status is taken when a branch issues and is kept up to date by CDB broadcasts.</P>
+          <P>Fetch follows one 2-bit saturating counter that starts at 11 (SNT 00 → WNT 01 → WT 10 → ST 11; predict taken when ≥ 10). It is updated once per resolved branch. Instructions after an unresolved branch are <b>issued</b> (they occupy stations and rename registers, and can capture CDB values) but are <b>not allowed to execute</b> until every older branch resolves. A checkpoint of the register status is taken when a branch issues and is kept up to date by CDB broadcasts.</P>
           <P>On a correct prediction the younger instructions are released. On a misprediction every younger instruction is flushed (stations freed), the queue is cleared, the register status is restored from the checkpoint and fetch restarts at the correct address. Because wrong-path instructions never execute, they cannot change registers, memory or the cache.</P>
         </Panel>
 
         <Panel title="Regular pipeline mode" icon={<Workflow size={15} />}>
-          <P>IF → ID → EX → MEM → WB, one instruction per stage, strictly in order. EX is a single unit occupied for the instruction's latency, so long operations block the instructions behind them. Loads/stores access the same data cache in MEM. Hazards are detected in ID: with forwarding, ALU results are usable the cycle after EX finishes and load data the cycle after MEM finishes; without forwarding, the cycle after WB. Branches are predicted at IF and resolved at the end of EX; a misprediction flushes IF and ID.</P>
+          <P>IF → ID → EX → MEM → WB, instructions leave ID strictly in order. EX has pipelined units: INT (1 cycle: integer ops, branches, addresses), FP-ADD (A1…An), FP-MUL (M1…Mn) and FP-DIV (D1…Dn), so a new FP operation can enter every cycle and several can be in flight. Forwarding is always on: an ALU result can be used the cycle after its last EX cycle, a load value the cycle after its last MEM cycle. ID stalls on RAW and on WAW (an older write to the same register not finished). Loads/stores use MEM one at a time, in program order, for the cache time. One register write-back per cycle. Branches are predicted at IF and resolved at the end of EX; a misprediction flushes IF and ID. The timing table shows stalls as "s", like the tutorial solutions.</P>
         </Panel>
 
         <Panel title="Timeline legend" icon={<BookOpen size={15} />}>

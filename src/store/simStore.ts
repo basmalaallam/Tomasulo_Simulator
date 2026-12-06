@@ -152,11 +152,10 @@ export const useSim = create<StoreState>()(
         }
         if (section === 'cache') c.cache = d.cache;
         if (section === 'other') {
-          c.cdbCount = d.cdbCount;
-          c.cdbPolicy = d.cdbPolicy;
           c.memorySize = d.memorySize;
+          c.randomMemory = d.randomMemory;
+          c.memorySeed = d.memorySeed;
           c.predictorInitial = d.predictorInitial;
-          c.pipelineForwarding = d.pipelineForwarding;
           c.maxCycles = d.maxCycles;
         }
         if (section === 'registers') c.initialRegisters = { R: {}, F: {} };
@@ -285,7 +284,14 @@ export const useSim = create<StoreState>()(
     }),
     {
       name: 'tomasulo-studio',
-      version: 1,
+      // Version 2: new configuration format (predictor starts at 11, random memory,
+      // no CDB/forwarding options). Older saved settings are replaced by the defaults.
+      version: 2,
+      migrate: (persisted, version) => {
+        const p = persisted as Partial<StoreState>;
+        if (version < 2) return { ...p, config: cloneConfig(DEFAULT_CONFIG), source: p.source, activeExampleId: null } as StoreState;
+        return p as StoreState;
+      },
       partialize: (s) => ({
         theme: s.theme,
         source: s.source,

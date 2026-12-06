@@ -1,6 +1,6 @@
 ; RAW dependency chain
 ; Each instruction consumes the result of the previous one (read after write).
-; Initial values (set them in Configuration, or load this example from the Test programs page): R1=16, F4=2, F8=1, mem[16] (double) = 3
+; Initial values (set them in Configuration, or load this example from the Test programs page): R1=16, F4=2, F8=1, mem[16] (double) = 3.
 L.D F0, 0(R1)
 MUL.D F2, F0, F4
 ADD.D F6, F2, F8

@@ -1,6 +1,6 @@
 ; Array sum loop
 ; Sums five doubles with a loop and stores the total at address 64.
-; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1, mem[8] (double) = 2, mem[16] (double) = 3, mem[24] (double) = 4, mem[32] (double) = 5
+; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1, mem[8] (double) = 2, mem[16] (double) = 3, mem[24] (double) = 4, mem[32] (double) = 5.
 ADDI R1, R0, #0      ; byte index
 ADDI R2, R0, #40     ; end (5 doubles)
 LOOP:

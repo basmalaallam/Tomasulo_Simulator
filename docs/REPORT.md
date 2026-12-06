@@ -2,34 +2,37 @@
 
 **Course:** CSEN 702 Microprocessors, Winter 2026, German University in Cairo
 **Team:** TeamXX (members listed in `GROUP_INFO.txt`)
-**Deliverable:** a GUI simulator for the Tomasulo algorithm with a regular in-order pipeline mode
+**Deliverable:** a GUI simulator for the Tomasulo algorithm, plus a regular in-order pipeline mode for comparison
 
 ---
 
 ## 1. Introduction
 
-The Tomasulo algorithm schedules instructions dynamically. It issues them in order but lets them execute out of order: reservation stations rename registers to remove WAR and WAW hazards, and a Common Data Bus (CDB) broadcasts results to every waiting instruction at the same time. This project implements a cycle-accurate model of the algorithm and a graphical application that shows, cycle by cycle, exactly what happens inside the processor: the instruction queue, every reservation station and buffer, both register files, the CDB, the data cache, main memory and the branch predictor.
+The Tomasulo algorithm issues instructions in order and lets them execute out of order. Reservation stations rename registers, which removes WAR and WAW hazards, and the Common Data Bus (CDB) sends each result to every waiting instruction at once. This project models the algorithm cycle by cycle and shows everything in a browser GUI: the instruction queue, every reservation station and buffer, both register files, the CDB, the memory ports, the data cache, main memory and the branch predictor.
 
-The application is called **Tomasulo Studio**. It runs locally in a browser and needs no backend.
+The same program can also run on a regular 5-stage in-order pipeline with forwarding and pipelined FP units. Its output is a timing table in the same style as the Tutorial 2 solutions.
 
-## 2. Project objectives
+Only one architecture is active at a time; the user picks it before pressing Start.
 
-These are the requirements from the project description, and where each one is satisfied:
+## 2. Requirements and where they are met
 
-| Requirement | Where it is satisfied |
+| Requirement (project description + clarifications) | Where |
 |---|---|
-| Load MIPS assembly from a text file (course format) and show execution cycle by cycle | Program editor (*Open .txt*), parser (§5), cycle controls and snapshots (§14) |
-| Show the reservation stations/buffers, register file, cache and queue | Workspace, Architecture state, Cache & memory pages |
-| Handle code with and without loops, with RAW/WAR/WAW hazards | Tomasulo engine (§6, §8); tests *raw/war/waw/loop/official* |
-| FP add/sub/mul/div, ADDI/SUBI, loads/stores (LW, LD, L.S, L.D, SW, SD, S.S, S.D), branches | ISA table (§5) |
-| User-entered cache hit latency and miss penalty, block size and cache size; data misses only | Cache model (§10) and Configuration page |
-| Address clashes handled in Tomasulo | §11 |
-| User-entered latency for every instruction type; all instructions (including integer) enter the architecture; integer stations allowed | §7 (integer/branch stations) and the Configuration page |
-| 2-bit branch predictor, integer branches only, no speculation, flush wrongly issued instructions, own approach explained | §12 |
-| User-selected size for every station and buffer | Configuration page |
-| Register file pre-loaded or user-loaded | Configuration → Initial register values (and per-example presets) |
-| Two instructions publishing in the same cycle: handle and explain | §9 |
-| Simulate the same code without out-of-order execution (regular pipeline) | §13 |
+| Load MIPS assembly from a text file, run it cycle by cycle | Program editor (*Open .txt*), parser (§5), cycle controls |
+| Show stations/buffers, register files, cache, queue | Workspace and Architecture state pages |
+| Loops, RAW / WAR / WAW | §6, §8; tests C, G–I, O, Q, R, S |
+| ADD.D SUB.D MUL.D DIV.D, ADDI SUBI, LW LD L.D, SW SD S.D, BNE BEQ BNEZ BEQZ (no `.S`) | §5 |
+| Cache: user-set size, block size, hit latency, miss penalty; data accesses only; starts empty; miss = hit latency + miss penalty | §10 |
+| Memory starts with random values 1–10 | §10 |
+| Address clashes as in Lecture 13 (Part 2, slide 25) | §11 |
+| Two memory operations at the same time, always on different cache blocks | §10, §11; tests D, E, F, M |
+| Integer instructions and branches go through the integer stations | §7 |
+| User-set latency for each instruction type, and size of each station group | Configuration page |
+| Register file pre-loaded or user-loaded | Configuration → initial register values |
+| Two results ready in the same cycle: handle and explain | §9 |
+| 2-bit predictor starting at 11, one branch (no table), no speculation, flush wrongly issued instructions | §12; tests N, O |
+| Regular pipeline: forwarding, all FP ops (DIV.D too) pipelined, structural hazards handled by hardware, Tutorial 2 style timing table | §13; tests A, B |
+| Write policy: own choice, justified | §10 |
 
 ## 3. Architecture overview
 
@@ -37,297 +40,291 @@ These are the requirements from the project description, and where each one is s
            ┌──────────────┐   predicted path    ┌────────────────────┐
  program → │ Fetch + 2-bit│ ──────────────────► │ Instruction queue  │
            │  predictor   │                     └─────────┬──────────┘
-           └──────────────┘                     in-order issue
+           └──────────────┘                in-order issue │ (loads/stores: address
+                                                          │  computed + clash check)
                     ┌──────────────┬──────────────┬───────┴──────┬──────────────┐
                     ▼              ▼              ▼              ▼              ▼
               FP Add/Sub     FP Mul/Div    Integer/Branch   Load buffers   Store buffers
               (Add1..n)      (Mul1..n)     (Int1..n)        (Load1..n)     (Store1..n)
-                    │              │              │              │  address +    │
-                    │   operands ready (Vj/Vk)    │              │  clash checks │
                     ▼              ▼              ▼              ▼              ▼
-                 FP adder      FP mul/div     integer ALU /   data cache ◄──► main memory
-                                              branch compare  (fully assoc.,   (byte array)
-                    │              │              │            LRU)            ▲
-                    └──────────────┴──── CDB (oldest first) ──┴──────────────┘ │ store commit
-                                     │                                          │
-                         reservation stations · register files (Qi) · branch checkpoints
+                 FP adder      FP mul/div     integer ALU /   2 memory ports ─► data cache ◄─► memory
+                                              branch compare  (different blocks)  (fully assoc., LRU)
+                    └──────────────┴──── one CDB (oldest first) ─┴──────────────┘
 ```
 
-Two separate register files (32 integer R registers and 32 floating-point F registers) each hold a value and a *Qi* tag naming the station that will produce the register.
+There are two register files: 32 integer registers (R0–R31) and 32 FP registers (F0–F31). Each register has a value and a *Qi* tag, which names the station that will write it.
 
-## 4. Software architecture and code structure
+## 4. Code structure
 
-The project uses **TypeScript, React 19, Vite and Zustand**, with **Vitest** for tests. The engine sits in `src/engine` and does not import React, so the same code runs in the browser and in the unit tests.
+TypeScript, React 19, Vite, Zustand; tests with Vitest. The engine (`src/engine`) does not import React, so the tests run it directly.
 
-| Module | Responsibility |
+| File | What it does |
 |---|---|
-| `engine/types.ts` | Shared types: instructions, dynamic instructions, stations, snapshots, statistics |
-| `engine/isa.ts` | Opcode table (class, latency key, operand format, memory width), ALU and branch semantics |
-| `engine/parser/parser.ts` | Assembly parser with labels, validation and line-numbered diagnostics |
-| `engine/memory/memory.ts` | Byte-addressable little-endian memory, typed encode/decode, range overlap, forwarding |
-| `engine/cache/cache.ts` | Fully associative data cache: block mapping, hit/miss, LRU, fill timing |
-| `engine/branchPredictor/predictor.ts` | 2-bit saturating counters per static branch |
-| `engine/tomasulo/tomasulo.ts` | The Tomasulo engine |
-| `engine/pipeline/pipeline.ts` | The regular in-order pipeline engine |
-| `engine/simulator.ts` | Factory (`createSimulator(mode, program, config)`) and run helpers |
-| `data/programs.ts` | 16 built-in test programs with initial state and expected results |
-| `store/simStore.ts` | Application state: the running simulator, the snapshot of every cycle, playback, comparison |
-| `components/*`, `pages/*` | The GUI |
+| `engine/types.ts` | Shared types |
+| `engine/isa.ts` | Opcode table, ALU and branch semantics |
+| `engine/parser/parser.ts` | Assembly parser with line-numbered errors |
+| `engine/memory/memory.ts` | Byte-addressable little-endian memory, seeded random initial values |
+| `engine/cache/cache.ts` | Fully associative LRU cache |
+| `engine/branchPredictor/predictor.ts` | One 2-bit counter |
+| `engine/tomasulo/tomasulo.ts` | Tomasulo engine |
+| `engine/pipeline/pipeline.ts` | Regular pipeline engine |
+| `engine/simulator.ts` | `createSimulator(mode, program, config)` and run helpers |
+| `data/programs.ts` | 20 built-in programs with expected results |
+| `store/simStore.ts` | GUI state and a snapshot of every cycle |
+| `tests/reference.ts` | Plain sequential interpreter used to check both engines |
 
-Both engines implement the same `Simulator` interface: `step()`, `snapshot()`, `stats()`, plus the list of dynamic instructions and the event log. After every `step()` the GUI stores a deep copy (`structuredClone`) of the architectural state: stations, registers, queue, memory, cache, predictor and CDB. This is what lets the user go back to any earlier cycle. Dynamic instructions and events are append-only logs stamped with cycle numbers. To show an earlier cycle, the GUI hides every field stamped with a later cycle. All values on screen come from the engine; none are computed by the GUI.
+Both engines implement the same interface: `step()`, `snapshot()`, `stats()`, plus the list of dynamic instructions and an event log. After each step the GUI saves a copy of the state, so the user can go back to any earlier cycle. Every value on screen comes from the engine.
 
 ## 5. Instruction set and parsing
 
-| Class | Instructions | Operands | Unit / station group |
+| Class | Instructions | Operands | Station group |
 |---|---|---|---|
-| FP add/sub | `ADD.D SUB.D ADD.S SUB.S` | `Fd, Fs, Ft` | FP Add/Sub |
-| FP mul/div | `MUL.D DIV.D MUL.S DIV.S` | `Fd, Fs, Ft` | FP Mul/Div |
-| Integer | `ADDI SUBI` (aliases `DADDI`, `DADDUI`) | `Rd, Rs, #imm` | Integer |
-| Loads | `LW` (4 B int), `LD` (8 B int), `L.S` (4 B float), `L.D` (8 B double) | `Rd/Fd, off(Rb)` | Load buffer |
-| Stores | `SW SD S.S S.D` | `Rs/Fs, off(Rb)` | Store buffer |
-| Branches | `BNE BEQ` | `Rs, Rt, LABEL` | Integer |
+| FP add/sub | `ADD.D SUB.D` | `Fd, Fs, Ft` | FP Add/Sub |
+| FP mul/div | `MUL.D DIV.D` | `Fd, Fs, Ft` | FP Mul/Div |
+| Integer | `ADDI SUBI` (aliases `DADDI`, `DADDUI`) | `Rd, Rs, imm` | Integer |
+| Loads | `LW` (4 B int), `LD` (8 B int), `L.D` (8 B double) | `Rd/Fd, off(Rb)` | Load buffer |
+| Stores | `SW SD S.D` | `Rs/Fs, off(Rb)` | Store buffer |
+| Branches | `BNE BEQ` (`Rs, Rt, LABEL`), `BNEZ BEQZ` (`Rs, LABEL`) | | Integer |
 
-The parser follows the format of the project example and the lectures:
-
-* A label is either on its own line (`LOOP:`) or before an instruction (`LOOP: L.D F0, 0(R1)`). A label at the very end of the program points to the program exit.
-* The `#` before an immediate is optional. Offsets may be negative, hexadecimal or absent (`(R2)` means `0(R2)`).
-* Comments start with `;` or `//`. `#` is not a comment character because it marks immediates.
-* Mnemonics, registers and labels are case-insensitive.
-* Operand types are checked: an FP operation rejects R registers, `L.D` requires an F destination, `LW` requires an R destination, and the base register must be an R register. Register numbers are limited to 0–31.
-* The parser reports with line numbers: unknown mnemonics, wrong operand count, empty operands, malformed memory operands, undefined or duplicate labels, and labels that clash with a mnemonic. It warns about writes to R0 (they are discarded) and about aliases. The parser never rewrites an instruction silently.
-
-*Assumption:* the lecture slides for Lectures 1–3 were not available while this was built, so the syntax follows the project PDF's example and standard H&P/MIPS64 notation. `DADDUI` is accepted because the textbook loop uses it; it is documented as an alias of `ADDI`.
+* A label is on its own line (`LOOP:`) or before an instruction. A label at the end of the program means "exit".
+* `#` before an immediate is optional; immediates and offsets may be negative or hexadecimal; `(R2)` means `0(R2)`.
+* Comments start with `;` or `//`.
+* Operand types are checked (FP ops need F registers, `L.D` needs an F destination, the base must be an R register).
+* Errors are reported with line numbers; nothing is rewritten silently.
+* `.S` instructions are rejected, because the clarifications say they are not needed.
 
 ## 6. Tomasulo implementation
 
-### 6.1 Stages
+### 6.1 Order of work inside one cycle
 
-* **Issue (in order).** The head of the instruction queue issues if a station of its group is free. Each source operand is copied as a value (`Vj/Vk`) or recorded as a producer tag (`Qj/Qk`). The destination register's `Qi` becomes the station's tag. If no station is free, issue stalls (structural hazard), and every later instruction waits with it.
-* **Execute.** An instruction starts only when all its operands are available. Each station has its own execution slot (equivalent to a pipelined or replicated functional unit), and an instruction stays in execution for its configured latency.
-* **Write result.** A finished result is broadcast on the CDB. Every station waiting on that tag captures the value. A register is updated only if its `Qi` still equals the tag. The station is then freed.
+Each cycle runs four phases in this fixed order:
 
-### 6.2 Deterministic order within a cycle
+1. **Write result.** Stores whose cache access has ended write memory and free their buffer. Of the finished instructions, the **oldest** sends its result on the CDB. Every station waiting for that tag takes the value. A register is updated only if its Qi still equals the tag. The others wait for the next cycle.
+2. **Execute** (oldest first). An instruction starts when its operands arrived in an *earlier* cycle and no older branch is still unresolved. ALU and branch instructions take their configured latency. Loads and stores take the cache time and need a free memory port (§10).
+3. **Issue** (one per cycle, from the queue head). The instruction needs a free station of its group; a station freed in cycle *c* can be reused from *c+1*. A load or store also computes its effective address here (§11).
+4. **Fetch.** The queue is refilled along the path the predictor chooses.
 
-Every cycle *c* is processed in this exact order. This order removes any ambiguity about off-by-one timing:
+As a result:
+* issue in *t* → execution starts at *t+1* at the earliest;
+* execution ends at *e* → the result is written at *e+1* at the earliest;
+* a value broadcast in *w* can be used from *w+1*.
 
-1. **Write result:** (a) stores whose cache access finished in a cycle ≤ *c−1* commit to memory and free their buffer; (b) results that finished executing in a cycle ≤ *c−1* compete for the CDB (§9).
-2. **Execute:** live instructions are visited from oldest to youngest. An instruction may *start* in cycle *c* only if its operands were available before *c* (that is, read at issue in an earlier cycle, or received from the CDB in a cycle < *c*) and no older branch is unresolved (§12).
-3. **Issue:** at most one instruction. A station freed in cycle *c* can only be reused from cycle *c+1*. Issue is skipped in a cycle in which a misprediction is detected.
-4. **Fetch:** the queue is refilled along the predicted path.
+### 6.2 Worked example: the official program (default configuration)
 
-These are the timing rules that follow from that order, each checked by tests:
+Default configuration:
+* Latencies: ADD.D/SUB.D 2, MUL.D 10, DIV.D 40, integer 1, branch 1.
+* Cache: 64 B, 16-byte blocks, hit 1, miss penalty 10.
+* Registers: F4 = 2, F6 = 1. Memory: 1.5, 2.5, 3.5, 4.5 at addresses 0, 8, 16, 24.
 
-| Event | Earliest next event |
-|---|---|
-| Issued in *t* | starts execution in *t+1* |
-| Execution ends in *e* | writes result in *e+1* |
-| Value broadcast in *w* | a waiting instruction starts in *w+1*; an instruction *issuing* in *w* reads the new value directly |
-| Station freed in *w* | reusable by issue in *w+1* |
-| Branch resolves in *e* (mispredicted) | correct-path instruction issues in *e+1* |
+Measured Tomasulo timing (the "Mem" column is the cache access):
 
-### 6.3 Worked example: the official program (default configuration)
+| # | Instruction | Issue | Execute | Mem | Write | Stalls |
+|---|---|---|---|---|---|---|
+| 1 | ADDI R1, R0, #0 | 1 | 2 | | 3 | |
+| 2 | ADDI R2, R0, #32 | 2 | 3 | | 4 | |
+| 3 | L.D F0, 0(R1) | 3 | | 4–14 (miss) | 15 | |
+| 4 | MUL.D F2, F0, F4 | 4 | 16–25 | | 26 | |
+| 5 | ADD.D F2, F2, F6 | 5 | 27–28 | | 29 | |
+| 6 | S.D F2, 0(R1) | 16 | | 30 | 31 | 10 (WAR clash with #3) |
+| 7 | ADDI R1, R1, #8 | 17 | 18 | | 19 | |
+| 8 | BNE R1, R2, LOOP | 18 | 20 | | | |
+| 9 | L.D F0, 0(R1) | 19 | | 21 (hit) | 22 | |
+| … | 3 more iterations | | | | | |
+| 26 | BNE R1, R2, LOOP | 50 | 53 | | | mispredicted: exit |
 
-This uses the default configuration (FP add 2, FP mul 10, integer 1, load/store address 1, branch 1; 3/2/3/3/3 stations; 64 B cache with 16 B blocks, hit 1, miss penalty 10; predictor starting at Weakly Not Taken) with F4 = 2, F6 = 1 and X = {1.5, 2.5, 3.5, 4.5}. The table below is the simulator's own output:
-
-| # | Instruction | Station | Issue | Execute | Memory | Write | Notes |
-|---|---|---|---|---|---|---|---|
-| 1 | ADDI R1, R0, #0 | Int1 | 1 | 2 | | 3 | |
-| 2 | ADDI R2, R0, #32 | Int2 | 2 | 3 | | 4 | |
-| 3 | L.D F0, 0(R1) | Load1 | 3 | addr 4 | 5–15 | 16 | miss (block 0) |
-| 4 | MUL.D F2, F0, F4 | Mul1 | 4 | 17–26 | | 27 | waits for F0 |
-| 5 | ADD.D F2, F2, F6 | Add1 | 5 | 28–29 | | 30 | WAW on F2 removed by renaming |
-| 6 | S.D F2, 0(R1) | Store1 | 6 | addr 7 | 31 | 32 (commit) | waits for data |
-| 7 | ADDI R1, R1, #8 | Int1 | 7 | 8 | | 9 | |
-| 8 | BNE R1, R2, LOOP | Int2 | 8 | 10 | | — | predicted NT, **mispredicted** |
-| 9 | L.D F0, 0(R1) | Load2 | 11 | addr 12 | 13–15 | 17 | hit on a block still filling; loses the CDB to #3 in cycle 16 |
-| 13 | ADDI R1, R1, #8 | Int1 | 15 | 16 | | 18 | loses the CDB to #9 in cycle 17 |
-| 15 | L.D F0, 0(R1) | Load1 | 17 | addr 20 | 21–31 | 32 | waited for branch #14; miss (block 1) |
-| 16 | MUL.D F2, F0, F4 | Mul1 | 28 | 33–42 | | 43 | issue stalled 11 cycles (Mul stations full) |
-| 26 | BNE R1, R2, LOOP | Int2 | 38 | 40 | | — | predicted T, actually NT: **mispredicted**, #27 flushed |
-
-The program finishes in **53 cycles**: 26 instructions completed, 1 flushed, CPI 2.04. Final memory holds 4, 6, 8, 10 at addresses 0, 8, 16, 24, which is correct.
+* S.D #6 has the same address as L.D #3, which is still in its load buffer. So the store is not issued until the load has written its result in cycle 15 (WAR through memory, Lecture 13). Because issue is in order, everything behind it waits too.
+* The predictor starts at 11. It predicts the 3 loop-back branches correctly, then mispredicts the exit (11 → 10). The wrong-path `L.D` issued in cycle 52 is flushed in cycle 53 without ever executing.
+* Final state: R1 = R2 = 32, F0 = 4.5, F2 = 10, memory = 4, 6, 8, 10. 26 instructions complete in **63 cycles**.
 
 ## 7. Reservation stations and buffers
 
-| Group | Tag prefix | Holds | Fields shown |
+| Group | Default size | Used by |
+|---|---|---|
+| FP Add/Sub (Add1…) | 3 | ADD.D, SUB.D |
+| FP Mul/Div (Mul1…) | 2 | MUL.D, DIV.D |
+| Integer (Int1…) | 3 | ADDI, SUBI, all branches |
+| Load buffers (Load1…) | 3 | LW, LD, L.D |
+| Store buffers (Store1…) | 3 | SW, SD, S.D |
+
+All sizes and the queue size (default 8) can be changed in Configuration. Each station shows Busy, Op, Vj, Vk, Qj, Qk and A, plus the remaining cycles.
+
+## 8. Register renaming and hazards
+
+* **RAW:** a source whose register has a Qi tag gets the tag (Qj/Qk) instead of a value, and the instruction waits for that tag on the CDB.
+* **WAR:** a source that is ready is copied into the station at issue, so a later write cannot change it.
+* **WAW:** the newest writer puts its tag in Qi. An older writer that finishes later finds a different tag and does not change the register.
+* R0 is never renamed and always reads 0.
+
+## 9. CDB: two results ready in the same cycle
+
+There is **one CDB**, so one result is broadcast per cycle. If several instructions finish together, the **oldest** one (program order) uses the bus. The others keep their result in their station, show "waiting for CDB", and try again next cycle. Using program order is simple, can never starve an instruction, and gives the same result every time. Stores and branches do not use the CDB. Test S checks that there is never more than one broadcast in a cycle.
+
+## 10. Cache and memory
+
+* **Memory** is a byte array (1024 bytes by default), little-endian.
+* **Initial memory:** memory starts with random values 1–10, one double per 8 bytes by default. Integer words or all-zero can be chosen instead. A seed (default 702) makes runs repeatable. Values set in Configuration or by an example overwrite the random ones.
+* **Cache:**
+  * Fully associative with LRU replacement; starts empty; data accesses only.
+  * Block number = ⌊address / block size⌋.
+  * Access time: **hit latency** on a hit, **hit latency + miss penalty** on a miss. A misaligned access that touches two blocks pays one penalty per missing block.
+* **Write policy: write-through with write-allocate.** A store writes memory and brings its block into the cache. We chose this because the cache never holds data that memory does not have: there are no dirty lines and no write-backs on eviction. This makes the cache easy to show and to check, and the same miss rule applies to loads and stores.
+* **Two memory ports:** at most two loads/stores access the cache at the same time, and the two must use **different blocks**. A second access to a block already being used waits (test E), then usually hits. A block in use by one port is never chosen for replacement by the other. If no line can be replaced, the access waits (test M).
+* The GUI shows the two ports, the blocks they use, and lines that are still "filling".
+
+## 11. Address clashes (Lecture 13, Part 2)
+
+Effective addresses are computed **at issue, in program order**, so a load or store needs its base register ready before it can issue (test K). The address is then compared with every older load or store still in a buffer. The comparison uses the bytes each access covers, not just the start address (test J).
+
+| New instruction | Clashes with an older… | Hazard | Action |
 |---|---|---|---|
-| FP Add/Sub | `Add` | ADD/SUB .D/.S | Busy, Op, Vj, Vk, Qj, Qk |
-| FP Mul/Div | `Mul` | MUL/DIV .D/.S | Busy, Op, Vj, Vk, Qj, Qk |
-| Integer / Branch | `Int` | ADDI, SUBI, BNE, BEQ | Busy, Op, Vj, Vk (immediate or second register), Qj, Qk, A (branch target) |
-| Load buffer | `Load` | LW, LD, L.S, L.D | Busy, Vj (base), Qj, A (offset, then effective address) |
-| Store buffer | `Store` | SW, SD, S.S, S.D | Busy, Vj (base), Vk (data), Qj, Qk, A |
+| Load | store with overlapping bytes | RAW | not issued until the store has written memory |
+| Store | load with overlapping bytes | WAR | not issued until the load has written its result |
+| Store | store with overlapping bytes | WAW | not issued until the older store has written memory |
 
-The project description lets integer instructions have their own stations, and in this simulator **every** instruction enters the architecture (unlike the lecture, where integer instructions bypass it). The size of every group and of the instruction queue is configurable (1–16 stations, 1–64 queue entries). For every station the GUI shows a status (free, waiting, ready, executing, memory, completed), the remaining cycles, and a plain-language reason for any wait (for example, "waiting for operand from Mul1", "older branch #8 is unresolved", "address clash with older store #6 at 0x0040").
+Because issue is in order, everything behind a stalled instruction waits too. There is **no store-to-load forwarding**: a load always reads memory after the store is finished. A buffer freed in cycle *c* stops causing a clash from cycle *c+1* (the same rule as for stations). The queue panel shows why the head cannot issue.
 
-## 8. Register renaming and hazard handling
+## 12. Branch prediction
 
-* **RAW:** a missing operand is replaced by the producer's tag. The consumer cannot start until the tag is broadcast, and starts in the following cycle.
-* **WAR:** operands are copied into the station at issue, so a younger writer cannot change a value an older reader already holds. The *WAR* example proves it: `SUB.D F8` writes F8 long before `ADD.D F6, F2, F8` executes, yet `ADD.D` still uses the old F8 (F6 = 6, not 12).
-* **WAW:** the destination's `Qi` always names the latest writer. A broadcast updates the register only if `Qi` still matches, so an older, slower writer cannot overwrite a newer value. In the *WAW* example the fast `ADD.D F2` finishes before the slow `DIV.D F2`; the final F2 is the `ADD.D` result (7).
-* **R0** is never renamed and always reads 0.
-* **Memory hazards** (RAW, WAR and WAW through memory) are covered in §11.
+* There is **one 2-bit saturating counter**, because the clarifications say the code has a single branch, so no table is needed. It starts at **11** (strongly taken). This is the default, it is restored by Reset, and it is the same in both architectures.
+* It predicts taken when the counter is 10 or 11. When a branch resolves, the counter moves one step toward the real outcome, **once per branch**.
+* **No speculation:** instructions after an unresolved branch are issued (they take stations and rename registers) but may **not execute**.
+  * When the branch issues, a copy of the register status is saved. CDB broadcasts keep this copy up to date.
+  * On a misprediction, every younger instruction is flushed, the queue is cleared, the register status is restored from the copy, and fetch restarts at the correct address. Issue is skipped in that cycle.
+  * Wrong-path instructions never execute, so they cannot change registers, memory or the cache (test O checks that a wrong-path store changes nothing).
 
-## 9. CDB arbitration
+## 13. Regular pipeline
 
-The default model has a **single CDB**: at most one result is broadcast per cycle.
+IF → ID → EX → MEM → WB, with instructions leaving ID in program order.
 
-**Policy (default: oldest first).** In the write-result phase of cycle *c*, the candidates are all non-store, non-branch instructions whose execution ended in a cycle ≤ *c−1*. The candidate with the smallest dynamic id (that is, the earliest in program order) gets the bus. Every other candidate stays in its station, shown as *Waiting for CDB*. Because the station is not freed, the structural pressure is visible too. The losers compete again in the next cycle. Oldest-first never starves an instruction, and it releases the oldest dependency chains first.
+| EX unit | Instructions | Time | Label in table |
+|---|---|---|---|
+| INT | ADDI, SUBI, branches, load/store address | 1 cycle | EX |
+| FP-ADD | ADD.D, SUB.D | configured latency | A1 … An |
+| FP-MUL | MUL.D | configured latency | M1 … Mn |
+| FP-DIV | DIV.D | configured latency | D1 … Dn |
 
-The policy is configurable:
+* **All units are pipelined** (as the clarifications require, DIV.D included). A new operation can enter every cycle, so independent FP operations overlap (test A). Structural hazards are handled by hardware, as allowed.
+* **Forwarding is always on.** An ALU result can be used the cycle after its last EX cycle; a load value the cycle after its last MEM cycle (test B).
+* **ID stalls** for RAW (the source is not ready yet), for WAW (an older instruction writing the same register has not finished, so write-backs stay in order) and for an unresolved older branch.
+* **MEM:** loads and stores take the cache time, one at a time, in program order. A store's data must be ready when it enters MEM.
+* **WB:** one register write per cycle.
+* **Branches** are predicted at IF and resolved at the end of EX. A misprediction flushes IF and ID.
 
-* the number of buses (1–4), which lets several results broadcast in the same cycle;
-* the policy *first completed first* (ties broken by age).
+The *Timing table* tab prints rows = instructions, columns = cycles, with IF / ID / EX / A1.. / M1.. / D1.. / MEM / WB and **s** for stall cycles, like the Tutorial 2 solutions. The official example's first iteration gives exactly the tutorial pattern, for example `ID s s … M1 … M10` for the MUL.D that waits for the L.D.
 
-Stores (which write memory directly) and branches (which have no result) never use the CDB.
+## 14. GUI
 
-The GUI's CDB panel shows, for every cycle, the published tag, its value and the producing instruction, which instructions lost arbitration, and the recent broadcast history. Each loss is also logged, for example: *"#13 ADDI R1, R1, #8 is ready but loses CDB arbitration: CDB granted to #9 (Load2) (oldest first). Retries next cycle."*
+* **Workspace:** controls (Start, Reset, previous/next cycle, run/pause, to end, speed, cycle slider) and three views:
+  * the timing table (Tutorial 2 style, default);
+  * an execution timeline (Gantt chart);
+  * a classic instruction-status table.
 
-## 10. Cache and memory model
+  Beside them are panels for the stations and buffers, the queue (with the reason the head cannot issue), the CDB, the memory ports, the predictor (4 states, the current one highlighted) and the pipeline stages.
+* **Instruction details:** click a row to see the station, operands and producers, the address, cache hit or miss, prediction and outcome, and the cycle-by-cycle history.
+* **Architecture state / Cache & memory:** both register files (pending tags in amber), the cache lines (valid, block, filling), and a memory inspector.
+* **Editor:** syntax highlighting, error markers, the decoded program, file open/save, and a syntax reference.
+* **Configuration:** latencies, station sizes, queue, cache, predictor start, initial memory mode and seed, initial registers and memory. It is locked while a simulation is loaded.
+* **Performance:** both architectures on the same program, with charts and a table.
 
-**Main memory** is a `Uint8Array` with one byte per address (default 1024 bytes, configurable). Multi-byte values are little-endian. The access widths are LW/SW 4 bytes (signed integer), LD/SD 8 bytes (64-bit integer), L.S/S.S 4 bytes (IEEE single) and L.D/S.D 8 bytes (IEEE double). Effective address = base register + offset. An access outside memory stops the simulation with a clear error. Initial memory values can be set by type on the Configuration page.
+## 15. Testing
 
-**Data cache:**
-
-* Fully associative, with *lines = cache size / block size* (the block size must be a power of two). The cache starts empty. Instruction fetches never use it.
-* Block number = ⌊address / block size⌋. The block covers bytes [block × size, (block + 1) × size − 1].
-* **Hit:** the block is present. **Miss** (compulsory or after eviction): the block is filled into an empty line, or into the **least recently used** line when the cache is full.
-* **Write policy:** write-through with write-allocate. Memory is therefore always up to date, and the data shown for a cache line is read from memory.
-* **Timing:** the memory stage of a load or store takes *hit latency + miss penalty × (number of missing blocks)* cycles. An unaligned access can touch two blocks. If a block is still being filled by an earlier miss, the access counts as a hit but cannot finish before the fill completes. This is why load #9 in §6.3 has a memory stage of 13–15.
-* So a load's total time is *address stage (load latency) + memory stage (cache time)*; nothing is added twice.
-
-The Cache & memory page shows every line (valid bit, block, address range, data bytes, load cycle, last access as hit or miss, LRU rank, hit count), the hit, miss and eviction counters, the cache event history, every address the program uses with its current value, and a hex/typed memory inspector that highlights the bytes changed in the current cycle.
-
-## 11. Address-clash handling
-
-Loads and stores compare **byte ranges**, not just starting addresses. An effective address becomes known at the end of the address stage. The rules are:
-
-**Load L may access memory in cycle c only if:**
-1. every older in-flight store has a known address (otherwise L waits; this is conservative); and
-2. no older in-flight store overlaps L's bytes. If some do, let S be the **youngest** overlapping older store:
-   * if S covers **all** of L's bytes and S's data is ready → **store-to-load forwarding**: the bytes S will write are extracted and reinterpreted with L's type, with no cache access and a 1-cycle memory stage;
-   * otherwise (S's data is not ready yet, or the overlap is only partial) → L waits until S commits.
-
-**Store S may write in cycle c only if:**
-1. every older load and store has a known address;
-2. every older **overlapping load** has already read memory (WAR through memory);
-3. every older **overlapping store** has committed (WAW through memory).
-
-A store commits (writes memory) in the cycle after its cache access ends, in the write-result phase, so loads that run later in the same cycle already see the new data.
-
-Tests that cover these rules:
-
-* *clash:* `L.D F6, 0(R1)` follows `S.D F2, 0(R1)` while F2 is still being computed by a 40-cycle divide. Memory holds a stale 99, but the load receives 5 by forwarding.
-* *overlap:* `SD` writes bytes 96–103, then `LW` (96–99) receives forwarded data. `SW` (100–103) waits for `SD` to commit (WAW). `LD` (96–103) only partially overlaps the younger `SW`, so it waits for the commit and reads 1000 + 7·2³² (both writes merged correctly).
-* A store after a load to the same address does not overwrite memory before the load reads it.
-* A load waits while an older store's address register is still pending.
-
-## 12. Branch prediction: our approach
-
-**Predictor:** one 2-bit saturating counter per static branch, in an unbounded table indexed by the instruction index, so there is no aliasing. The states are 00 Strongly Not Taken, 01 Weakly Not Taken (the default initial state, which is configurable), 10 Weakly Taken and 11 Strongly Taken. A branch is predicted taken when the counter is ≥ 10. The counter changes only when a branch *resolves*, toward the actual outcome. The prediction is made at fetch, so a later instance of a loop branch fetched before an earlier instance resolves uses the counter value at its own fetch time.
-
-**Approach: predicted-path issue with deferred execution.** The specification asks for no speculation but requires flushing wrongly issued instructions. Our design does both:
-
-1. **Fetch** follows the prediction: the queue is filled with the predicted path.
-2. Instructions after an unresolved branch are **issued** normally. They occupy stations, read available operands, rename their destination registers, and can capture values broadcast on the CDB.
-3. **Rule:** such an instruction may *not start execution* while any older branch is unresolved. Because nothing on the predicted path executes, computes an address, accesses the cache, broadcasts on the CDB or writes memory, wrong-path instructions have **no irreversible effect**. This is what "no speculation" means in our design: the prediction steers fetch and issue, never execution.
-4. When a branch issues, a **checkpoint** of both register-status tables (Qi and value) is saved. Every CDB broadcast also updates the checkpoints, so a register produced by an older instruction after the branch issued is not lost when the checkpoint is restored.
-5. **Resolution:** a branch executes when its operands are ready (in the integer stations) and resolves in its last execute cycle.
-   * **Correct prediction:** its checkpoint is dropped, and the younger instructions may start executing from the next cycle.
-   * **Misprediction:** every younger issued instruction is **flushed** (marked flushed, its station freed), the queue is emptied, the register status is restored from the branch's checkpoint (newer checkpoints are discarded), fetch is redirected to the correct target or fall-through, and issue is skipped for that cycle. The correct-path instruction issues in the next cycle.
-6. Branches resolve in program order, because a branch is itself blocked by an older unresolved branch.
-
-The GUI shows the prediction for every queued branch, the predictor table (counter, last transition, predictions and mispredictions), the actual outcome, "miss" badges, red *Flushed* bars and struck-through rows in the timeline, and the flush events in the log. Tests check that flushed instructions never executed, that the wrong-path registers (R5, R7, F6 in the *mispredict* example) keep their old values, that no register is left with a dangling `Qi`, that the flush happens in the resolution cycle, and that the correct path issues in the next cycle. For the official loop the predictor gives the expected 2 mispredictions out of 4 (the first iteration is predicted not taken, and the final exit is predicted taken).
-
-## 13. Regular pipeline (no out-of-order execution)
-
-This mode is a classic in-order **IF → ID → EX → MEM → WB** pipeline built as a separate engine on the same parser, memory, cache and predictor.
-
-* One instruction per stage. **EX is a single non-pipelined unit**: an instruction occupies it for its configured latency (FP, integer, branch, or the load/store address latency), so a long divide blocks everything behind it (structural hazard). An instruction waits in EX if MEM is busy.
-* **MEM:** loads and stores access the data cache (same timing rules as in §10); other instructions pass through in 1 cycle. Stores write memory here.
-* **WB** writes the register file in the first half of the cycle.
-* **Hazards** are detected in ID. **With forwarding** (the default), an ALU result can be used in EX in the cycle after the producer's EX ends, and load data in the cycle after the producer's MEM ends. **Without forwarding**, the consumer may enter EX only in the cycle after the producer's WB. All source operands, including store data, are required at EX entry (a conservative choice). WAR and WAW cannot occur because execution is in order.
-* **Branches** are predicted at IF with the same predictor and resolve at the end of EX. A misprediction flushes the IF and ID stages, and the correct path is fetched in the next cycle. A wrong-path instruction can never reach EX.
-
-In the timeline, the pipeline mode shows IF, ID, EX, MEM, WB, stall and flushed phases. A stage diagram shows what each stage holds and why it is stalled.
-
-## 14. GUI design
-
-The interface aims to look like a professional engineering tool. It is dark by default, with a matching light theme. It uses a consistent design system: surfaces, borders, typography, and colours that each carry one meaning: cyan for execution, teal for memory, green for completion, amber for waiting or stalls, orange for CDB contention, red for mispredictions and flushes, and purple for FP registers.
-
-* **Shell:** a top bar (logo, program name, mode, status, theme and settings) and a sidebar (Workspace, Editor, Configuration, Architecture state, Cache & memory, Performance, Test programs, Documentation) that collapses to icons on small screens.
-* **Simulation controls:** Start, Reset, Previous cycle, Run/Pause/Resume, Next cycle, To end, a speed setting (1–32 cycles/s), a cycle slider and a cycle number box. Keyboard: → next, ← previous, Space run/pause, Esc close details.
-* **Execution timeline:** a Gantt chart with one row per *dynamic* instruction (loop iterations appear as separate rows) and one colour per phase: issue stall, issue, waiting for operands, waiting for a branch, executing, address, memory-ordering stall, memory, waiting for the CDB, write result, store commit and flushed. Hovering a bar explains it; clicking a row opens the instruction details. A classic instruction-status table is available as a tab.
-* **Instruction details:** station, timing, operands with their producing instructions (clickable), consumers, effective address, hit, miss or forwarding source, prediction and outcome, and a compressed cycle-by-cycle history. The instruction's producers and consumers are highlighted in the timeline and the stations, and its source and destination registers in the register files.
-* **Panels:** reservation stations and buffers, instruction queue, CDB, both register files (pending tags shown in amber, changed values flash), predictor, cache lines, memory inspector, and an event log with filters. The log messages are generated by the engine as events happen.
-* **Editor:** line numbers, syntax highlighting (labels, opcodes by unit, R and F registers, immediates, comments), error and warning markers in the gutter and on the line, a diagnostics list, the decoded program, file open and save, examples, and a syntax reference.
-* **Configuration:** validated numeric inputs with units and help, reset-to-defaults per section, and a lock while a simulation is loaded so the displayed state can never disagree with the program or settings that produced it.
-* **Performance:** speed-up and cycle KPIs, a small bar chart for each metric (cycles, CPI, IPC, stalls, cache hits and misses, mispredictions, flushes), a line chart of completed instructions over time with hover details, stall and utilisation breakdowns, and a full table view. The two series colours were checked with a colour-vision-deficiency palette validator in both themes.
-
-## 15. Testing methodology
-
-The engine is tested with **Vitest**, without the GUI. The tests check *results and timing*, not just whether components exist:
+The engine is tested without the GUI (Vitest):
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `parser.test.ts` | 9 | official example, labels (own line or inline, end of program), comments, case, optional `#`, negative, hex and missing offsets, register-type checking, line-numbered errors, duplicate labels, empty program, R0 warning, aliases, every built-in example parses |
-| `memory-cache.test.ts` | 12 | little-endian byte layout, round trip for every width, out-of-range errors, overlap and containment, forwarding between widths, block numbers, cold miss then hit, hit on a block still filling, LRU eviction, two-block unaligned access, 2-bit counter saturation and transitions, per-branch counters |
-| `tomasulo.test.ts` | 22 | exact issue/execute/memory/write cycles of a RAW chain, producer tags, latencies taken from the configuration, CDB oldest-first arbitration with exact cycles, two CDBs, first-completed policy, station-full stall with exact cycles, station reuse in the next cycle, WAW, WAR, R0, initial registers, forwarding, partial-overlap waiting, memory WAR, unknown older store address, out-of-range error, misprediction flush with no side effects and exact timing, branch-blocked execution, official loop (4 branches, 2 mispredictions), cycle limit, independent snapshots |
-| `pipeline-and-examples.test.ts` | 38 | pipeline forwarding and no-forwarding stalls (exact cycles), load-use stall with a cache miss, structural EX stall, pipeline flush, Tomasulo faster on independent long operations, and **all 16 built-in programs in both modes** compared against their expected final registers and memory, checking that no register is left pending |
+| `parser.test.ts` | 13 | official example, labels, comments, `#`, negative/hex offsets, register checks, line-numbered errors, BNEZ/BEQZ, `.S` rejected, all 16 required instructions |
+| `memory-cache.test.ts` | 15 | byte layout, every width, range errors, overlap, random memory (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, 2-bit counter |
+| `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
 
-The timing expectations were worked out by hand from the rules in §6.2 before the tests were run. Running every example in **both** engines and comparing them with independently calculated results is the strongest correctness check. The two engines share only the parser, memory, cache and predictor. Their scheduling logic is completely different, yet they must produce the same architectural state.
+Compliance tests:
 
-The production build (`npm run build`, which runs `tsc` type checking and then the Vite build) was also run, and the GUI was checked in a browser: every page, the editor's error markers, stepping forward and back, run to end, the misprediction display, comparison charts, the light theme, and tablet and narrow layouts. No console errors appeared.
+| Test | What is checked |
+|---|---|
+| A | Two independent DIV.D overlap in EX (both modes); in the pipeline the second starts one cycle after the first (D1..D40) |
+| B | Forwarding ALU→ALU, load-use, FP→FP |
+| C | WAW: F2 ends as 7 (the younger write) |
+| D, F | ≤ 2 memory operations at once; two loads to different blocks overlap; a third waits for a port |
+| E | Two accesses to one block are serialized; the second hits |
+| G, H, I | Memory RAW / WAR / WAW clashes stall issue until the older access is done |
+| J | Clashes found from overlapping bytes |
+| K | Addresses computed in order: a load with an unready base blocks younger instructions |
+| L | Hit = 2 cycles, miss = 2 + 7 = 9 cycles (both modes) |
+| M | A 1-line cache never serves two blocks at once |
+| N | Predictor = 11 at start, after reset, and in the other architecture |
+| O | Loop (R2 = 4): R1 = 4, 4 branches, 1 misprediction, final counter 10, wrong-path store does not change memory |
+| Q | Official example in both modes: R1 = R2 = 32, F0 = 4.5, F2 = 10, memory 4/6/8/10, 26 completed, 4 branches, 1 misprediction, counter 10 |
+| R | Lecture 13 loop (R1 = 80, F2 = 1.33, SUBI/BNEZ): 10 branches, 1 misprediction, every element multiplied by 1.33 |
+| S | Renaming tags, one CDB broadcast per cycle, WAR, full stations, latencies, flushes, error cases |
+| T | **Differential testing:** all 20 examples and 40 random programs (with loops and every instruction type) run in both modes. Final registers, all memory bytes and the instruction count must equal the sequential reference interpreter. |
 
-## 16. Test results
+Every run in tests D–T also checks these **invariants in every cycle**:
+* R0 = 0;
+* at most 2 memory ports busy, and on different blocks;
+* at most 1 CDB broadcast.
 
-The latest run (full log in `docs/test-results.txt`):
+At the end of each run:
+* no register is left with a pending tag;
+* flushed instructions never executed, accessed memory or wrote;
+* Tomasulo issues in order;
+* the pipeline leaves ID in order, accesses memory one at a time in order, and writes back at most one register per cycle.
 
-```
- Test Files  4 passed (4)
-      Tests  81 passed (81)
-```
+## 16. Results
 
-`npm run build`: type check passed, production bundle built successfully.
+Test run: **147 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
-Comparison of the official program with the default configuration, measured by the simulator:
+Cycles for every built-in program with the default configuration, measured by the simulator:
 
-| Metric | Tomasulo | Regular pipeline |
-|---|---|---|
-| Total cycles | 53 | 96 |
-| Completed instructions | 26 | 26 |
-| CPI | 2.04 | 3.69 |
-| Front-end stall cycles | 10 (issue stalls, stations full) | 64 (24 RAW + 40 structural) |
-| Cache hits / misses | 6 / 2 | 6 / 2 |
-| Branch mispredictions | 2 | 2 |
-| Flushed instructions | 1 | 2 |
+| Program | Instr. | Tomasulo cycles | CPI | Pipeline cycles | CPI | Speed-up | Mispred./branches |
+|---|---|---|---|---|---|---|---|
+| official | 26 | 63 | 2.42 | 90 | 3.46 | 1.43× | 1/4 |
+| basic | 6 | 47 | 7.83 | 49 | 8.17 | 1.04× | 0/0 |
+| raw | 4 | 29 | 7.25 | 28 | 7.00 | 0.97× | 0/0 |
+| war | 4 | 45 | 11.25 | 57 | 14.25 | 1.27× | 0/0 |
+| waw | 3 | 42 | 14.00 | 48 | 16.00 | 1.14× | 0/0 |
+| cdb | 6 | 10 | 1.67 | 11 | 1.83 | 1.10× | 0/0 |
+| cache | 5 | 18 | 3.60 | 33 | 6.60 | 1.83× | 0/0 |
+| clash | 7 | 66 | 9.43 | 60 | 8.57 | 0.91× | 0/0 |
+| overlap | 8 | 24 | 3.00 | 22 | 2.75 | 0.92× | 0/0 |
+| taken | 4 | 7 | 1.75 | 8 | 2.00 | 1.14× | 0/1 |
+| not-taken | 5 | 9 | 1.80 | 11 | 2.20 | 1.22× | 1/1 |
+| mispredict | 13 | 30 | 2.31 | 31 | 2.38 | 1.03× | 1/2 |
+| loop | 23 | 50 | 2.17 | 74 | 3.22 | 1.48× | 1/5 |
+| countdown | 13 | 16 | 1.23 | 17 | 1.31 | 1.06× | 1/4 |
+| rs-full | 4 | 24 | 6.00 | 16 | 4.00 | 0.67× | 0/0 |
+| mixed | 12 | 33 | 2.75 | 58 | 4.83 | 1.76× | 0/0 |
+| fp-pipelined | 4 | 43 | 10.75 | 45 | 11.25 | 1.05× | 0/0 |
+| mem-ports | 3 | 24 | 8.00 | 37 | 12.33 | 1.54× | 0/0 |
+| same-block | 2 | 14 | 7.00 | 16 | 8.00 | 1.14× | 0/0 |
+| lecture13 | 50 | 143 | 2.86 | 184 | 3.68 | 1.29× | 1/10 |
 
-Tomasulo is **1.81× faster** here because the long MUL.D and the cache misses of different iterations overlap, while the in-order pipeline serialises them in its single EX unit. The two modes flush a different number of instructions because each fetches along the predicted path at a different time. The completed instruction counts and the final values are identical.
+**Discussion.**
+* Tomasulo wins where independent work can overlap: different loop iterations, loads to different blocks (two ports), and long FP operations next to integer work.
+* The pipeline wins in three cases:
+  * **clash** and **overlap:** in Tomasulo the Lecture 13 rule holds back the whole issue stream until the older access is finished, while the pipeline only needs in-order memory access.
+  * **rs-full:** only 2 FP Mul/Div stations, while the pipelined divider in the regular pipeline accepts a new DIV.D every cycle.
+* Both modes always end with the same registers and memory, and the same values as the reference interpreter.
 
 ## 17. Design decisions and assumptions
 
 | Topic | Decision |
 |---|---|
-| Functional units | Each reservation station has its own execution slot (no limit on functional units beyond the stations). Structural hazards come from station capacity, the CDB and the in-order queue. |
-| Operand-ready timing | A value broadcast in *w* can be used from *w+1*; an instruction issuing in *w* reads it from the register file. |
-| Station reuse | A station freed in cycle *w* is usable by issue from *w+1*. |
-| Loads/stores | Address stage = load/store latency (≥ 1), then memory stage = cache time. Forwarding takes a 1-cycle memory stage. Loads/stores have no memory-port limit. |
-| Store completion | Stores commit in the write-result phase of the cycle after their cache access ends, without using the CDB. |
-| Branch timing | Branches use the integer stations and the branch latency, resolve in their last execute cycle, and do not use the CDB. Issue is skipped in the redirect cycle. |
-| Fetch | The queue refills to capacity at the end of every cycle along the predicted path (ideal fetch bandwidth). The branch target is known at fetch. |
-| Single precision | `.S` operations and `L.S`/`S.S` round to IEEE single precision (`Math.fround`). The F registers hold the value. |
-| Integer width | R registers hold integers exactly up to ±2⁵³ (JavaScript numbers). LW sign-extends 32 bits; LD and SD use full 64-bit encoding. |
-| Safety limit | The simulation stops after a configurable cycle limit (default 5000) with an explanation, so the application never freezes. |
-| Lecture syntax | The Lecture 1–3 slides were not available; the syntax follows the project PDF and standard MIPS notation (§5). |
+| Functional units (Tomasulo) | Each station has its own execution slot; limits come from station counts, the CDB and the two memory ports |
+| Operand timing | A value broadcast in *w* is used from *w+1*; an instruction issuing in *w* reads the register file after the broadcast |
+| Station and buffer reuse | Freed in *w* → usable (and no longer clashing) from *w+1* |
+| Store completion | A store writes memory in the cycle after its cache access ends, without the CDB |
+| Branches | Integer stations, branch latency, resolve in their last execute cycle, no CDB |
+| Fetch | The queue refills along the predicted path every cycle; the branch target is known at fetch |
+| Pipeline WB conflicts | Only one register write per cycle; the younger instruction waits in MEM (shown as a stall) |
+| Integers | Exact up to ±2⁵³ (JavaScript numbers); LW sign-extends 32 bits; LD/SD use 64-bit encoding |
+| Safety | The run stops after a cycle limit (default 5000) with a message |
 
 ## 18. Limitations
 
-* The predictor is a per-branch 2-bit table with an ideal branch target. There is no BTB size limit or aliasing.
-* There is no reorder buffer. By design, younger instructions do not execute past an unresolved branch, so there is no speculative execution (as the specification allows). On branch-heavy code this costs performance compared with a ROB-based design.
-* Functional units are not modelled separately from the stations (§17). Loads and stores are not limited by a memory port.
-* Integer arithmetic does not model 64-bit overflow beyond ±2⁵³.
-* The data cache keeps tags only and reads data from memory, which is equivalent under write-through. A write-back policy is not offered.
-* The GUI keeps a snapshot of every cycle in memory. This is fine for the course-sized programs and the 5000-cycle default limit, but not meant for very long traces.
+* No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.
+* The cache stores tags only and reads data from memory, which gives the same result under write-through. Write-back is not offered.
+* Integer overflow beyond ±2⁵³ is not modelled.
+* The GUI keeps a snapshot of every cycle in memory. This is fine for course-sized programs and the 5000-cycle limit.
 
 ## 19. Conclusion
 
-The project delivers a cycle-accurate Tomasulo simulator. It handles register renaming, all three data hazards, configurable stations, buffers and latencies, a single-CDB arbitration policy with defined rules, byte-addressed memory with a fully associative LRU data cache, address-clash handling (including partial overlaps and store-to-load forwarding), and 2-bit branch prediction with flush on misprediction and no speculative side effects. A regular in-order pipeline built on the same components serves as the baseline for comparison. The GUI exposes every architectural structure cycle by cycle, lets the user go back to any earlier cycle, and explains why each instruction is waiting. 81 automated tests, including every built-in program run in both modes, confirm the engines' correctness.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 147 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.

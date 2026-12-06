@@ -1,6 +1,6 @@
 ; Official project example
 ; The loop from the project PDF: Y[i] = X[i] * F4 + F6 for 4 doubles at addresses 0, 8, 16, 24.
-; Initial values (set them in Configuration, or load this example from the Test programs page): F4=2, F6=1, mem[0] (double) = 1.5, mem[8] (double) = 2.5, mem[16] (double) = 3.5, mem[24] (double) = 4.5
+; Initial values (set them in Configuration, or load this example from the Test programs page): F4=2, F6=1, mem[0] (double) = 1.5, mem[8] (double) = 2.5, mem[16] (double) = 3.5, mem[24] (double) = 4.5.
 ADDI R1, R0, #0
 ADDI R2, R0, #32
 LOOP:

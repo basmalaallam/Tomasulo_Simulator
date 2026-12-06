@@ -1,5 +1,5 @@
 ; Branch taken (predicted taken)
-; BNE is taken and the predictor starts in Weakly Taken, so the prediction is correct.
+; BNE is taken. The prediction bits start at 11 (Strongly Taken), so the prediction is correct.
 ADDI R1, R0, #1
 ADDI R2, R0, #2
 BNE R1, R2, SKIP    ; taken

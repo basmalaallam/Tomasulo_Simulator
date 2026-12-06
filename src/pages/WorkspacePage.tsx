@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Activity, AlertTriangle, Boxes, Cpu, FileCode2, Rocket, Table2, Workflow } from 'lucide-react';
 import { ControlBar, KpiStrip } from '../components/simulation/ControlBar';
-import { Timeline } from '../components/simulation/Timeline';
-import { CdbPanel, EventLog, PipelineStages, QueuePanel, RegisterPanel, StationsPanel, StatusTable } from '../components/simulation/ArchPanels';
+import { Timeline, TimingTable } from '../components/simulation/Timeline';
+import { CdbPanel, EventLog, MemPortsPanel, PipelineStages, PredictorPanel, QueuePanel, RegisterPanel, StationsPanel, StatusTable } from '../components/simulation/ArchPanels';
 import { Badge, Panel } from '../components/common/ui';
 import { useSimView } from '../hooks/useSimView';
 import { useSim } from '../store/simStore';
@@ -28,7 +28,7 @@ function ReadyCard() {
                     <td className="mono" style={{ color: 'var(--orange)' }}>{i.labels.join(', ')}</td>
                     <td className="mono">{i.text}</td>
                     <td className="faint">{GROUP_LABEL[GROUP_OF_CLASS[i.cls]]}</td>
-                    <td className="num mono">{config.latencies[i.latencyKey]}{i.cls === 'load' || i.cls === 'store' ? ' + mem' : ''}</td>
+                    <td className="num mono">{i.latencyKey ? config.latencies[i.latencyKey] : 'cache'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -44,7 +44,7 @@ function ReadyCard() {
         <p className="muted" style={{ marginTop: 0 }}>
           {mode === 'tomasulo'
             ? 'Tomasulo mode: in-order issue into reservation stations, out-of-order execution, results broadcast on the Common Data Bus.'
-            : 'Regular pipeline mode: a classic in-order IF → ID → EX → MEM → WB pipeline with stalls and forwarding.'}
+            : 'Regular pipeline mode: in-order IF → ID → EX → MEM → WB with forwarding and fully pipelined FP units (several FP operations can be in EX at once).'}
         </p>
         <div className="grid cols-2" style={{ gap: 8, fontSize: 12.5 }}>
           <div className="callout info" style={{ flexDirection: 'column', gap: 2 }}>
@@ -55,7 +55,7 @@ function ReadyCard() {
           <div className="callout info" style={{ flexDirection: 'column', gap: 2 }}>
             <b>Data cache</b>
             <span className="mono">{config.cache.size} B · {config.cache.blockSize} B blocks · {config.cache.size / config.cache.blockSize} lines</span>
-            <span className="mono">hit {config.cache.hitLatency}c · miss +{config.cache.missPenalty}c</span>
+            <span className="mono">hit {config.cache.hitLatency}c · miss {config.cache.hitLatency}+{config.cache.missPenalty}c · 2 ports</span>
           </div>
         </div>
         <div className="row" style={{ marginTop: 14 }}>
@@ -75,7 +75,7 @@ function ReadyCard() {
 
 export function WorkspacePage() {
   const { sim, snap, prev, c, insts, mode, selected, relations, lastCycle } = useSimView();
-  const [tab, setTab] = useState<'gantt' | 'table'>('gantt');
+  const [tab, setTab] = useState<'gantt' | 'timing' | 'table'>('timing');
   const [regTab, setRegTab] = useState<'F' | 'R'>('F');
   const related = new Set([...relations.producers, ...relations.consumers]);
 
@@ -107,8 +107,11 @@ export function WorkspacePage() {
                     <button className={`tab ${tab === 'gantt' ? 'on' : ''}`} onClick={() => setTab('gantt')}>
                       <Activity size={14} /> Execution timeline
                     </button>
+                    <button className={`tab ${tab === 'timing' ? 'on' : ''}`} onClick={() => setTab('timing')}>
+                      <Table2 size={14} /> Timing table
+                    </button>
                     <button className={`tab ${tab === 'table' ? 'on' : ''}`} onClick={() => setTab('table')}>
-                      <Table2 size={14} /> Instruction status table
+                      <Table2 size={14} /> {mode === 'tomasulo' ? 'Issue / Execute / Write table' : 'Instruction status table'}
                     </button>
                     <span className="faint" style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12 }}>
                       {insts.length} dynamic instruction{insts.length === 1 ? '' : 's'}
@@ -117,6 +120,8 @@ export function WorkspacePage() {
                   </div>
                   {tab === 'gantt' ? (
                     <Timeline insts={insts} mode={mode} cycle={c} lastCycle={lastCycle} selectedId={selected?.id ?? null} related={related} />
+                  ) : tab === 'timing' ? (
+                    <TimingTable insts={insts} mode={mode} cycle={c} lastCycle={lastCycle} selectedId={selected?.id ?? null} />
                   ) : (
                     <StatusTable insts={insts} cycle={c} selectedId={selected?.id ?? null} related={related} />
                   )}
@@ -126,7 +131,7 @@ export function WorkspacePage() {
                     <StationsPanel snap={snap} />
                   </Panel>
                 ) : (
-                  <Panel title="Pipeline stages" icon={<Workflow size={15} />} sub={`forwarding ${sim.config.pipelineForwarding ? 'on' : 'off'} · state in cycle ${c}`} flush>
+                  <Panel title="Pipeline stages" icon={<Workflow size={15} />} sub={`forwarding on · pipelined FP units · state in cycle ${c}`} flush>
                     <PipelineStages snap={snap} />
                   </Panel>
                 )}
@@ -134,6 +139,8 @@ export function WorkspacePage() {
               <div className="stack">
                 {snap.mode === 'tomasulo' && <QueuePanel snap={snap} />}
                 {snap.mode === 'tomasulo' && <CdbPanel snap={snap} />}
+                {snap.mode === 'tomasulo' && <MemPortsPanel snap={snap} />}
+                <PredictorPanel snap={snap} />
                 <section className="panel">
                   <div className="tabs">
                     <button className={`tab ${regTab === 'F' ? 'on' : ''}`} onClick={() => setRegTab('F')}>

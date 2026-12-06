@@ -120,7 +120,7 @@ export function KpiStrip() {
   const branches = insts.filter((i) => i.cls === 'branch' && i.actualTaken !== null && (i.finishedCycle ?? i.execEnd ?? Infinity) <= c);
   const mis = branches.filter((b) => b.mispredicted).length;
   const cache = snap?.cache;
-  const queueHead = snap?.mode === 'tomasulo' && snap.queue[0] && snap.queue[0].stallCycles > 0 ? 1 : 0;
+  const queueHead = snap?.mode === 'tomasulo' && snap.queue[0] && snap.queue[0].stalls.length > 0 ? 1 : 0;
   return (
     <div className="kpis">
       <Kpi label="Cycle" value={c} foot={sim ? (sim.done ? `of ${sim.cycle} total` : 'simulation in progress') : 'not started'} />

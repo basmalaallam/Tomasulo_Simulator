@@ -1,6 +1,6 @@
 ; Basic arithmetic
 ; Independent integer and floating-point operations of every ALU type.
-; Initial values (set them in Configuration, or load this example from the Test programs page): F4=6, F6=2
+; Initial values (set them in Configuration, or load this example from the Test programs page): F4=6, F6=2.
 ; Independent operations: no hazards
 ADDI R1, R0, #10
 SUBI R2, R1, #3

@@ -1,6 +1,6 @@
 ; Cache hits, misses & eviction
 ; 2-line cache with 16-byte blocks. Loads touch blocks 0, 0, 1, 2 and 0 again.
-; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1, mem[8] (double) = 2, mem[16] (double) = 3, mem[32] (double) = 4
+; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1, mem[8] (double) = 2, mem[16] (double) = 3, mem[32] (double) = 4. Configuration changes: {"cache":{"size":32,"blockSize":16,"hitLatency":1,"missPenalty":6}}.
 L.D F0, 0(R0)     ; block 0: miss
 L.D F2, 8(R0)     ; block 0: hit
 L.D F4, 16(R0)    ; block 1: miss

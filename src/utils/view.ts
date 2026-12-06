@@ -2,13 +2,12 @@ import type { DynInst, PhaseEntry, PhaseKind, SimMode } from '../engine/types';
 
 /** Human-readable meaning of every timeline phase. */
 export const PHASE_META: Record<PhaseKind, { label: string; desc: string }> = {
-  'stall-issue': { label: 'Issue stall', desc: 'Waiting at the head of the instruction queue: no free reservation station of the required type (structural hazard).' },
+  'stall-issue': { label: 'Issue stall', desc: 'Waiting at the head of the instruction queue: no free station (structural hazard), base register not ready, or an address clash with an active load/store (Lecture 13).' },
   issue: { label: 'Issue', desc: 'Allocated a reservation station/buffer; operands read from the register file or tagged with their producer.' },
   'wait-operands': { label: 'Waiting for operands', desc: 'At least one operand is still a tag (Qj/Qk): waiting for the producer to broadcast on the CDB (RAW).' },
   'wait-branch': { label: 'Waiting for branch', desc: 'Operands are ready but an older branch is unresolved, so execution is held (no speculative execution).' },
-  addr: { label: 'Address calc', desc: 'Effective address = base register + offset.' },
-  'mem-wait': { label: 'Memory ordering stall', desc: 'Address known but an older load/store may touch the same bytes (address clash) or has an unknown address.' },
-  mem: { label: 'Memory access', desc: 'Accessing the data cache (hit latency, plus miss penalty for every missing block) or receiving forwarded store data.' },
+  'mem-wait': { label: 'Memory port stall', desc: 'Both memory ports are busy, or the other access uses the same cache block (two accesses must use different blocks).' },
+  mem: { label: 'Memory access', desc: 'Accessing the data cache: hit latency on a hit, hit latency + miss penalty on a miss.' },
   exec: { label: 'Executing', desc: 'Running in the functional unit for the configured latency.' },
   'wait-cdb': { label: 'Waiting for CDB', desc: 'Result is ready but another instruction won CDB arbitration this cycle.' },
   write: { label: 'Write result (CDB)', desc: 'Result broadcast on the Common Data Bus to waiting stations and the register file; station freed.' },
@@ -16,13 +15,34 @@ export const PHASE_META: Record<PhaseKind, { label: string; desc: string }> = {
   flushed: { label: 'Flushed', desc: 'Issued on a mispredicted path and removed without any side effect.' },
   IF: { label: 'IF', desc: 'Instruction fetch (branch prediction happens here).' },
   ID: { label: 'ID', desc: 'Decode and hazard detection.' },
-  EX: { label: 'EX', desc: 'Execute (single non-pipelined unit, configured latency).' },
-  MEM: { label: 'MEM', desc: 'Data cache access for loads/stores; 1 cycle pass-through otherwise.' },
-  WB: { label: 'WB', desc: 'Register write-back (first half of the cycle).' },
-  stall: { label: 'Stall', desc: 'The instruction cannot advance (data hazard, busy next stage).' },
+  EX: { label: 'EX', desc: 'Execute in a pipelined unit: EX (integer / address), A1..An (FP add), M1..Mn (FP multiply), D1..Dn (FP divide).' },
+  MEM: { label: 'MEM', desc: 'Data cache access for loads/stores (hit latency, + miss penalty on a miss); 1 cycle otherwise.' },
+  WB: { label: 'WB', desc: 'Register write-back.' },
+  stall: { label: 'Stall (s)', desc: 'The instruction cannot advance: RAW/WAW hazard, waiting for a branch, or the next stage / port is busy.' },
 };
 
-export const TOMASULO_LEGEND: PhaseKind[] = ['stall-issue', 'issue', 'wait-operands', 'wait-branch', 'exec', 'addr', 'mem-wait', 'mem', 'wait-cdb', 'write', 'commit', 'flushed'];
+export const TOMASULO_LEGEND: PhaseKind[] = ['stall-issue', 'issue', 'wait-operands', 'wait-branch', 'exec', 'mem-wait', 'mem', 'wait-cdb', 'write', 'commit', 'flushed'];
+
+/** Short text for one cell of the timing table (like the Tutorial 2 answers). */
+export function cellLabel(p: PhaseEntry | undefined): string {
+  if (!p) return '';
+  switch (p.kind) {
+    case 'EX': return p.detail ?? 'EX';
+    case 'stall': return 's';
+    case 'flushed': return 'X';
+    case 'stall-issue': return 's';
+    case 'issue': return 'IS';
+    case 'wait-operands':
+    case 'wait-branch':
+    case 'mem-wait':
+    case 'wait-cdb': return '·';
+    case 'exec': return 'EX';
+    case 'mem': return 'M';
+    case 'write': return 'WR';
+    case 'commit': return 'C';
+    default: return p.kind;
+  }
+}
 export const PIPELINE_LEGEND: PhaseKind[] = ['IF', 'ID', 'EX', 'MEM', 'WB', 'stall', 'flushed'];
 
 export function startCycle(inst: DynInst, mode: SimMode): number {
@@ -57,7 +77,7 @@ export function instStatusAt(inst: DynInst, c: number): { label: string; tone: T
   const p = phaseAt(inst, c);
   if (!p) return { label: 'Waiting', tone: 'neutral' };
   const toneOf: Partial<Record<PhaseKind, Tone>> = {
-    issue: 'purple', exec: 'accent', addr: 'accent', mem: 'teal', 'wait-operands': 'amber', 'wait-branch': 'amber',
+    issue: 'purple', exec: 'accent', mem: 'teal', 'wait-operands': 'amber', 'wait-branch': 'amber',
     'mem-wait': 'amber', 'wait-cdb': 'amber', 'stall-issue': 'amber', write: 'green', commit: 'green', IF: 'purple', ID: 'purple',
     EX: 'accent', MEM: 'teal', WB: 'green', stall: 'amber',
   };

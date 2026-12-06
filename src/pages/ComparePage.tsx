@@ -257,7 +257,7 @@ export function ComparePage() {
                     { label: 'Dynamic instructions (incl. flushed)', get: (s: SimStats) => s.issued, fmt: (v: number) => String(v), better: 'lower' as const, hint: 'Tomasulo counts issued instructions; the pipeline counts fetched ones.' },
                     { label: 'Instructions completed', get: (s: SimStats) => s.completed, fmt: (v: number) => String(v), better: 'higher' as const, hint: 'Should match: both modes execute the same correct path.' },
                     { label: 'Branch prediction accuracy', get: (s: SimStats) => s.predictionAccuracy, fmt: (v: number) => (v * 100).toFixed(0) + '%', better: 'higher' as const, hint: '' },
-                    { label: 'Store-to-load forwards', get: (s: SimStats) => s.forwards, fmt: (v: number) => String(v), better: 'higher' as const, hint: 'Tomasulo only.' },
+                    { label: 'Forwarded operands', get: (s: SimStats) => s.forwards, fmt: (v: number) => String(v), better: 'higher' as const, hint: 'Regular pipeline only (Tomasulo uses the CDB).' },
                     { label: 'CDB conflicts', get: (s: SimStats) => s.cdbConflicts, fmt: (v: number) => String(v), better: 'lower' as const, hint: 'Tomasulo only (pipeline writes back in order).' },
                   ].map((m) => (
                     <tr key={m.label}>

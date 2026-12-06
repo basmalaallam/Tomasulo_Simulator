@@ -1,0 +1,5 @@
+; Same cache block
+; Two loads in the same 16-byte block (addresses 0 and 8). Two simultaneous accesses must use different blocks.
+; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1.25, mem[8] (double) = 2.5.
+L.D F0, 0(R0)    ; block 0: miss
+L.D F2, 8(R0)    ; block 0 too: waits, then hit

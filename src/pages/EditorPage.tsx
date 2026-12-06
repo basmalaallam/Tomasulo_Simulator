@@ -143,11 +143,12 @@ export function EditorPage() {
             <div style={{ fontSize: 12.5 }} className="stack">
               <div className="mono" style={{ whiteSpace: 'pre', lineHeight: 1.7, overflowX: 'auto' }}>
 {`LOOP:                    ; label (own line or before an instruction)
-ADD.D  F2, F4, F6        ; FP ops: ADD/SUB/MUL/DIV .D or .S
+ADD.D  F2, F4, F6        ; FP ops: ADD.D SUB.D MUL.D DIV.D
 ADDI   R1, R1, #8        ; integer: ADDI / SUBI  Rd, Rs, #imm
-L.D    F0, 0(R1)         ; loads: LW LD L.S L.D   Rd, off(Rb)
-S.D    F2, -8(R1)        ; stores: SW SD S.S S.D  Rs, off(Rb)
-BNE    R1, R2, LOOP      ; branches: BNE / BEQ    Rs, Rt, LABEL`}
+L.D    F0, 0(R1)         ; loads: LW LD L.D       Rd, off(Rb)
+S.D    F2, -8(R1)        ; stores: SW SD S.D      Rs, off(Rb)
+BNE    R1, R2, LOOP      ; branches: BNE / BEQ    Rs, Rt, LABEL
+BNEZ   R1, LOOP          ;           BNEZ / BEQZ  Rs, LABEL`}
               </div>
               <div className="faint">Comments start with <span className="mono">;</span> or <span className="mono">//</span> (<span className="mono">#</span> marks immediates). R registers hold integers, F registers floating-point values; R0 is always 0. DADDUI/DADDI are accepted as ADDI.</div>
               <div className="row wrap" style={{ gap: 4 }}>

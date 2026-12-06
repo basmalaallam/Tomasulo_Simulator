@@ -1,0 +1,6 @@
+; Two memory ports
+; Three loads to three different cache blocks (16-byte blocks). Only two memory operations can run at the same time.
+; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (double) = 1, mem[16] (double) = 2, mem[32] (double) = 3.
+L.D F0, 0(R0)    ; block 0
+L.D F2, 16(R0)   ; block 1
+L.D F4, 32(R0)   ; block 2 -> waits for a port

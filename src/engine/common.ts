@@ -1,5 +1,6 @@
 import type { DynInst, Instruction, PhaseEntry, PhaseKind, RegisterFile, SimConfig } from './types';
 
+/** 32 integer and 32 FP registers. R0 is always 0. */
 export function createRegisterFile(config: SimConfig): RegisterFile {
   const mk = (kind: 'R' | 'F') =>
     Array.from({ length: 32 }, (_, i) => ({
@@ -25,8 +26,6 @@ export function newDynInst(id: number, instr: Instruction): DynInst {
     issueCycle: null,
     execStart: null,
     execEnd: null,
-    addrStart: null,
-    addrEnd: null,
     memStart: null,
     memEnd: null,
     completedCycle: null,
@@ -37,7 +36,6 @@ export function newDynInst(id: number, instr: Instruction): DynInst {
     state: 'waiting',
     result: null,
     address: null,
-    forwardedFrom: null,
     cacheHit: null,
     predictedTaken: null,
     actualTaken: null,
@@ -50,7 +48,7 @@ export function newDynInst(id: number, instr: Instruction): DynInst {
   };
 }
 
-/** Records the phase of an instruction for a cycle (one phase per cycle; later calls overwrite). */
+/** Records what an instruction did in a cycle (one entry per cycle; a later call overwrites). */
 export function setPhase(inst: DynInst, cycle: number, kind: PhaseKind, detail?: string): void {
   const last: PhaseEntry | undefined = inst.phases[inst.phases.length - 1];
   if (last && last.cycle === cycle) {

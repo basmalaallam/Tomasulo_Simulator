@@ -9,6 +9,7 @@ import type { Diagnostic, Instruction, Opcode, Program, RegKind, RegRef } from '
  *   ADDI R1, R0, #0            immediate with '#' (the '#' is optional)
  *   S.D F2, -8(R1)             memory operand offset(base)
  *   BNE R1, R2, LOOP           branch to label
+ *   BNEZ R1, LOOP              branch if R1 != 0 (stored as BNE R1, R0, LOOP)
  *   ; comment   // comment     comments ('#' is reserved for immediates)
  *
  * Mnemonics and registers are case-insensitive; labels are case-insensitive
@@ -192,6 +193,17 @@ export function parseProgram(source: string): ParseResult {
           if (!LABEL_NAME_RE.test(ops[2])) throw new LineError(`Branch target must be a label name, found "${ops[2]}"`);
           instr.targetLabel = ops[2].toUpperCase();
           instr.text = `${opcode} ${rn(instr.src1)}, ${rn(instr.src2)}, ${instr.targetLabel}`;
+          branches.push({ instr, label: instr.targetLabel, line: lineNo });
+          break;
+        }
+        case 'branchZ': {
+          // BNEZ Rs, LABEL is stored as BNE Rs, R0, LABEL (compare with zero).
+          expect(2, `${opcode} Rs, LABEL`);
+          instr.src1 = parseReg(ops[0], 'R', 'Operand');
+          instr.src2 = { kind: 'R', index: 0 };
+          if (!LABEL_NAME_RE.test(ops[1])) throw new LineError(`Branch target must be a label name, found "${ops[1]}"`);
+          instr.targetLabel = ops[1].toUpperCase();
+          instr.text = `${opcode} ${rn(instr.src1)}, ${instr.targetLabel}`;
           branches.push({ instr, label: instr.targetLabel, line: lineNo });
           break;
         }

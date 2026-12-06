@@ -1,5 +1,5 @@
 import { accessCache, createCache } from '../cache/cache';
-import { createPredictor, predict, updatePredictor, PREDICTOR_STATE_SHORT } from '../branchPredictor/predictor';
+import { bits, createPredictor, predict, updatePredictor } from '../branchPredictor/predictor';
 import { createRegisterFile, fmtNum, hex, newDynInst, setPhase } from '../common';
 import { MEM_WIDTH, branchTaken, computeAlu, regName } from '../isa';
 import { checkRange, createMemory, readValue, writeValue } from '../memory/memory';
@@ -23,37 +23,59 @@ import {
 } from '../types';
 
 /**
- * Regular in-order pipeline (no out-of-order execution): IF → ID → EX → MEM → WB.
+ * Regular (in-order) pipeline: IF -> ID -> EX -> MEM -> WB, like the MIPS FP
+ * pipeline of Lectures 1-3 and Tutorial 2.
  *
- *  - One instruction per stage. EX is a single, non-pipelined unit: an
- *    instruction occupies it for its configured latency (FP add/mul/div,
- *    integer, branch, or the load/store address latency), so a long divide
- *    blocks everything behind it (structural hazard).
- *  - MEM: loads/stores access the same data cache (hitLatency, +missPenalty per
- *    missing block); other instructions spend 1 cycle in MEM.
- *  - WB writes the register file in the first half of the cycle.
- *  - Data hazards are detected in ID. With forwarding (default) an operand is
- *    usable in EX in the cycle after the producer finishes EX (ALU) or MEM
- *    (load). Without forwarding the consumer waits until the cycle after the
- *    producer's WB. All operands (including store data) are needed at EX entry.
- *  - Branches use the same 2-bit predictor at IF. A branch resolves in its last
- *    EX cycle; on a misprediction the instructions in IF and ID are flushed and
- *    the correct path is fetched in the next cycle. Since EX is in order, no
- *    wrong-path instruction ever reaches EX, MEM or WB.
+ * Execution units (all FULLY PIPELINED: a new instruction can enter every cycle)
+ *   INT     ADDI/SUBI, branches, load/store address      label EX
+ *   FP-ADD  ADD.D / SUB.D                                labels A1..An
+ *   FP-MUL  MUL.D                                        labels M1..Mn
+ *   FP-DIV  DIV.D                                        labels D1..Dn
+ * So two independent DIV.D can be in the divider at the same time, one cycle
+ * apart.
  *
- * Movement each cycle is computed from WB back to IF using the occupancy of the
- * previous cycle, so a stage is free when its occupant moves forward.
+ * Rules
+ *  - One instruction per cycle in IF and in ID. Instructions leave ID in
+ *    program order (an instruction stalled in ID blocks everything behind it).
+ *  - Forwarding is always on. A value can be used in EX in the cycle after it
+ *    is produced: ALU/FP results after the last EX cycle, load data after the
+ *    last MEM cycle. A store needs its data only when it enters MEM.
+ *  - RAW: an instruction waits in ID until every source register is ready.
+ *  - WAW: an instruction also waits in ID until any older instruction writing
+ *    the same register has produced its result, so the older one always
+ *    writes back first (results are written in order per register).
+ *  - WAR cannot happen: operands are read when the instruction enters EX,
+ *    before any younger instruction can write.
+ *  - Structural hazards (detected by hardware): one load/store in MEM at a
+ *    time (one data-cache port, used in program order) and one register
+ *    write per cycle in WB. The younger instruction waits ("s"), the older
+ *    one goes first.
+ *  - Loads/stores use the cache in MEM: hit latency, + miss penalty on a miss.
+ *  - Branches are predicted in IF (2-bit counter), resolved at the end of EX.
+ *    Instructions behind an unresolved branch wait in ID, so a wrong-path
+ *    instruction never reaches EX; on a misprediction IF and ID are flushed
+ *    and the correct instruction is fetched in the next cycle.
  */
 
 interface Slot {
   inst: DynInst;
-  entered: number;
-  done: number;
+  instr: Instruction;
+  stage: PipeStage;
+  /** Cycles left in the current stage, counting the current one. */
+  left: number;
+  unit: string;
+  /** Number of EX cycles done so far (for the labels M1, M2, ...). */
+  exCount: number;
   stalled: boolean;
   note: string | null;
 }
 
-const STAGES: PipeStage[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
+const UNIT_OF: Record<string, { unit: string; prefix: string }> = {
+  fpAdd: { unit: 'FP-ADD', prefix: 'A' },
+  'MUL.D': { unit: 'FP-MUL', prefix: 'M' },
+  'DIV.D': { unit: 'FP-DIV', prefix: 'D' },
+  int: { unit: 'INT', prefix: 'EX' },
+};
 
 export class PipelineEngine implements Simulator {
   readonly mode = 'pipeline' as const;
@@ -68,190 +90,350 @@ export class PipelineEngine implements Simulator {
   private memory: Uint8Array;
   private cache: CacheState;
   private predictor: PredictorState;
-  private stages: Record<PipeStage, Slot | null> = { IF: null, ID: null, EX: null, MEM: null, WB: null };
+  /** Instructions in the pipeline, oldest first. */
+  private flight: Slot[] = [];
   private fetchPC = 0;
-  /** In-flight instructions with a destination register (program order). */
-  private pendingWriters: DynInst[] = [];
-
-  private dataStalls = 0;
-  private structStalls = 0;
-  private controlFlushes = 0;
-  private stageBusy: Record<PipeStage, number> = { IF: 0, ID: 0, EX: 0, MEM: 0, WB: 0 };
+  private forwards = 0;
+  private stallCount: Record<string, number> = {
+    'RAW stalls (ID)': 0,
+    'WAW stalls (ID)': 0,
+    'Waiting for branch (ID)': 0,
+    'Store data not ready (EX)': 0,
+    'Memory port busy (EX)': 0,
+    'WB busy (MEM)': 0,
+    'ID busy (IF)': 0,
+  };
+  private unitBusy: Record<string, number> = { INT: 0, 'FP-ADD': 0, 'FP-MUL': 0, 'FP-DIV': 0 };
 
   constructor(
     readonly program: Program,
     readonly config: SimConfig,
   ) {
     this.regs = createRegisterFile(config);
-    this.memory = createMemory(config.memorySize, config.initialMemory);
+    this.memory = createMemory(config.memorySize, config.initialMemory, config.randomMemory, config.memorySeed);
     this.cache = createCache(config.cache);
     this.predictor = createPredictor(config.predictorInitial);
-    this.log(0, 'info', `Regular pipeline initialised (forwarding ${config.pipelineForwarding ? 'ON' : 'OFF'}).`);
+    this.log(0, 'info', `Regular pipeline initialised: ${program.instructions.length} instructions, forwarding on, all FP units pipelined, predictor = ${bits(config.predictorInitial)}.`);
   }
 
   private log(cycle: number, type: EventType, message: string, instId?: number) {
     this.events.push({ cycle, type, message, instId });
   }
 
-  private instr(inst: DynInst): Instruction {
-    return this.program.instructions[inst.pc];
-  }
-
   private label(i: DynInst) {
     return `#${i.id} ${i.text}`;
   }
 
-  private sourcesOf(instr: Instruction): RegRef[] {
-    return [instr.src1, instr.src2].filter((r): r is RegRef => !!r && !(r.kind === 'R' && r.index === 0));
-  }
-
-  private producerOf(ref: RegRef, inst: DynInst): DynInst | null {
-    const name = regName(ref);
-    for (let k = this.pendingWriters.length - 1; k >= 0; k--) {
-      const p = this.pendingWriters[k];
-      if (p.id < inst.id && p.dest === name) return p;
+  private stall(s: Slot, c: number, reason: string, statKey: string) {
+    s.stalled = true;
+    s.note = reason;
+    s.inst.stallCycles++;
+    this.stallCount[statKey]++;
+    setPhase(s.inst, c, 'stall', `${s.stage}: ${reason}`);
+    if (s.inst.waitReason !== reason) {
+      s.inst.waitReason = reason;
+      this.log(c, 'stall', `${this.label(s.inst)} stalls in ${s.stage}: ${reason}.`, s.inst.id);
     }
-    return null;
   }
 
-  /** Returns a reason string when the instruction in ID cannot enter EX in cycle c. */
-  private hazard(inst: DynInst, c: number): string | null {
-    for (const ref of this.sourcesOf(this.instr(inst))) {
-      const p = this.producerOf(ref, inst);
-      if (!p) continue;
-      if (this.config.pipelineForwarding) {
-        const ready = p.cls === 'load' ? p.memEnd : p.execEnd;
-        if (ready === null || ready > c - 1) {
-          return `RAW on ${regName(ref)}: waiting for #${p.id} ${p.text} (${p.cls === 'load' ? 'load data after MEM' : 'result after EX'})`;
-        }
-      } else if (p.writeCycle === null || p.writeCycle > c - 1) {
-        return `RAW on ${regName(ref)}: waiting for #${p.id} ${p.text} to write back (no forwarding)`;
-      }
-    }
-    return null;
+  private unitOf(instr: Instruction) {
+    if (instr.cls === 'fpAdd') return UNIT_OF.fpAdd;
+    if (instr.cls === 'fpMul') return UNIT_OF[instr.opcode];
+    return UNIT_OF.int;
   }
 
-  private valueOf(ref: RegRef | undefined, inst: DynInst): number {
-    if (!ref) return 0;
+  /** EX latency: the configured latency for ALU/FP/branch, 1 cycle for the load/store address. */
+  private exLatency(instr: Instruction) {
+    return instr.latencyKey ? this.config.latencies[instr.latencyKey] : 1;
+  }
+
+  /** Has this older instruction produced its result before cycle c? (forwarding) */
+  private static resultReady(w: DynInst, c: number) {
+    const end = w.cls === 'load' ? w.memEnd : w.execEnd;
+    return end !== null && end < c;
+  }
+
+  /** Older instructions still in the pipeline that write register `ref`, oldest first. */
+  private writersOf(ref: RegRef, s: Slot): Slot[] {
+    if (ref.kind === 'R' && ref.index === 0) return [];
+    return this.flight.filter((o) => o.inst.id < s.inst.id && o.instr.dest && o.instr.dest.kind === ref.kind && o.instr.dest.index === ref.index);
+  }
+
+  /** Value of a register for slot s: forwarded from the youngest older writer, or from the register file. */
+  private valueOf(ref: RegRef, s: Slot): number {
     if (ref.kind === 'R' && ref.index === 0) return 0;
-    const p = this.producerOf(ref, inst);
-    if (p) {
-      if (p.result === null) throw new Error(`Internal: operand ${regName(ref)} of #${inst.id} not available`);
-      return p.result;
+    const writers = this.writersOf(ref, s);
+    const w = writers[writers.length - 1];
+    if (w) {
+      this.forwards++;
+      this.log(this.cycle, 'forward', `${regName(ref)} = ${fmtNum(w.inst.result)} forwarded from #${w.inst.id} to #${s.inst.id}.`, s.inst.id);
+      return w.inst.result!;
     }
     return this.regs[ref.kind][ref.index].value;
   }
+
+  // ------------------------------------------------------------------- cycle
 
   step(): void {
     if (this.done) return;
     const c = ++this.cycle;
     try {
-      this.advance(c);
+      // Instructions that were in WB last cycle have left the pipeline.
+      this.flight = this.flight.filter((s) => s.stage !== 'WB');
+      for (const s of this.flight) {
+        s.stalled = false;
+        s.note = null;
+      }
+      // Later stages first, so the space they free can be used in the same cycle.
+      this.doMEM(c);
+      let redirected = this.doEX(c);
+      if (!redirected) redirected = this.doID(c);
+      if (!redirected) {
+        this.doIF(c);
+        this.fetch(c);
+      }
+      for (const s of this.flight) if (s.stage === 'EX') this.unitBusy[s.unit]++;
+      this.finishCycle(c);
     } catch (e) {
-      if (e instanceof SimulationError) {
-        this.error = e.message;
-        this.haltReason = 'error';
-        this.done = true;
-        this.log(c, 'error', `Runtime error: ${e.message}`);
-      } else throw e;
+      if (!(e instanceof SimulationError)) throw e;
+      this.error = e.message;
+      this.haltReason = 'error';
+      this.done = true;
+      this.log(c, 'error', `Runtime error: ${e.message}`);
     }
   }
 
-  private advance(c: number) {
-    const old = this.stages;
-    const next: Record<PipeStage, Slot | null> = { IF: null, ID: null, EX: null, MEM: null, WB: null };
-    const entering: Partial<Record<PipeStage, Slot>> = {};
-    const enter = (stage: PipeStage, inst: DynInst) => {
-      const s: Slot = { inst, entered: c, done: c, stalled: false, note: null };
-      next[stage] = s;
-      entering[stage] = s;
-    };
-    const stay = (stage: PipeStage, slot: Slot, stalled: boolean, note: string | null) => {
-      next[stage] = { ...slot, stalled, note };
-    };
-
-    // WB occupant of the previous cycle has retired.
-    if (old.MEM) {
-      if (old.MEM.done <= c - 1) enter('WB', old.MEM.inst);
-      else stay('MEM', old.MEM, false, 'memory access in progress');
-    }
-    if (old.EX) {
-      if (old.EX.done <= c - 1 && !next.MEM) enter('MEM', old.EX.inst);
-      else if (old.EX.done <= c - 1) stay('EX', old.EX, true, 'MEM stage busy');
-      else stay('EX', old.EX, false, null);
-    }
-    if (old.ID) {
-      const inst = old.ID.inst;
-      if (next.EX) {
-        this.structStalls++;
-        stay('ID', old.ID, true, `structural hazard: EX busy with #${next.EX.inst.id}`);
-      } else {
-        const h = this.hazard(inst, c);
-        if (h) {
-          this.dataStalls++;
-          stay('ID', old.ID, true, h);
-        } else enter('EX', inst);
+  /** MEM -> WB. Only one instruction may be in WB per cycle (oldest first). */
+  private doMEM(c: number) {
+    let wbFree = true;
+    for (const s of this.flight.filter((x) => x.stage === 'MEM')) {
+      if (s.left > 1) {
+        s.left--;
+        setPhase(s.inst, c, 'MEM', s.inst.cacheHit === false ? 'cache miss' : undefined);
+        continue;
       }
-      const s = next.ID;
-      if (s && s.note && s.note !== inst.waitReason) {
-        inst.waitReason = s.note;
-        this.log(c, 'stall', `${this.label(inst)} stalls in ID: ${s.note}.`, inst.id);
+      // Only instructions that write a register need the register-file write port.
+      const d = s.instr.dest;
+      if (d) {
+        if (!wbFree) {
+          this.stall(s, c, 'the register write port (WB) is used by an older instruction this cycle (structural hazard)', 'WB busy (MEM)');
+          continue;
+        }
+        wbFree = false;
       }
-    }
-    if (old.IF) {
-      if (!next.ID) enter('ID', old.IF.inst);
-      else stay('IF', old.IF, true, 'ID stage occupied');
-    }
-    if (!next.IF && this.fetchPC < this.program.instructions.length) {
-      const instr = this.program.instructions[this.fetchPC];
-      const inst = newDynInst(this.insts.length + 1, instr);
-      this.insts.push(inst);
-      enter('IF', inst);
-      inst.fetchCycle = c;
-      if (instr.cls === 'branch') {
-        inst.predictedTaken = predict(this.predictor, instr.pc);
-        this.fetchPC = inst.predictedTaken ? instr.target! : instr.pc + 1;
-      } else this.fetchPC++;
-    }
-    this.stages = next;
-
-    // ---- stage actions (WB first so that registers are written before EX reads them)
-    if (entering.WB) this.doWB(entering.WB, c);
-    if (entering.MEM) this.doMEM(entering.MEM, c);
-    if (entering.EX) this.doEX(entering.EX, c);
-    if (entering.ID) {
-      const inst = entering.ID.inst;
-      inst.issueCycle = c;
-      inst.waitReason = null;
-      const instr = this.instr(inst);
-      for (const ref of [instr.src1, instr.src2]) {
-        if (!ref) continue;
-        const p = ref.kind === 'R' && ref.index === 0 ? null : this.producerOf(ref, inst);
-        inst.sources.push({ reg: regName(ref), tag: null, producerId: p ? p.id : null, role: ref === instr.src1 ? 'j' : 'k' });
+      s.stage = 'WB';
+      s.left = 1;
+      if (d && !(d.kind === 'R' && d.index === 0)) {
+        this.regs[d.kind][d.index].value = s.inst.result!;
+        this.log(c, 'writeback', `${this.label(s.inst)} writes ${regName(d)} = ${fmtNum(s.inst.result)}.`, s.inst.id);
       }
-      if (instr.dest) {
-        inst.dest = regName(instr.dest);
-        if (!(instr.dest.kind === 'R' && instr.dest.index === 0)) this.pendingWriters.push(inst);
+      s.inst.writeCycle = c;
+      s.inst.finishedCycle = c;
+      s.inst.state = 'finished';
+      s.inst.waitReason = null;
+      setPhase(s.inst, c, 'WB');
+    }
+  }
+
+  /** Continues EX, or moves a finished EX instruction to MEM. Returns true on a misprediction. */
+  private doEX(c: number): boolean {
+    for (const s of this.flight.filter((x) => x.stage === 'EX')) {
+      if (s.left > 1) {
+        s.left--;
+        s.exCount++;
+        if (this.recordEX(s, c)) return true;
+        continue;
       }
+      // EX is finished: try to enter MEM.
+      const isMem = s.instr.cls === 'load' || s.instr.cls === 'store';
+      if (isMem) {
+        // Loads/stores use MEM in program order, so a younger load can never read before an older store writes.
+        const olderMem = this.flight.find((o) => o.inst.id < s.inst.id && o.stage === 'EX' && (o.instr.cls === 'load' || o.instr.cls === 'store'));
+        if (olderMem) {
+          this.stall(s, c, `older memory instruction #${olderMem.inst.id} must use MEM first (memory accesses stay in order)`, 'Memory port busy (EX)');
+          continue;
+        }
+        const portUser = this.flight.find((o) => o !== s && o.stage === 'MEM' && (o.instr.cls === 'load' || o.instr.cls === 'store'));
+        if (portUser) {
+          this.stall(s, c, `the data cache port is used by #${portUser.inst.id} (structural hazard)`, 'Memory port busy (EX)');
+          continue;
+        }
+        if (s.instr.cls === 'store') {
+          const w = this.writersOf(s.instr.src2!, s).find((o) => !PipelineEngine.resultReady(o.inst, c));
+          if (w) {
+            this.stall(s, c, `store data ${regName(s.instr.src2)} is not ready yet (#${w.inst.id})`, 'Store data not ready (EX)');
+            continue;
+          }
+        }
+      }
+      this.enterMEM(s, c, isMem);
     }
+    return false;
+  }
 
-    // ---- branch resolution at the end of EX
-    const ex = this.stages.EX;
-    if (ex && ex.inst.cls === 'branch' && ex.done === c && ex.inst.actualTaken === null) this.resolveBranch(ex.inst, c);
-
-    // ---- phases & utilisation
-    for (const st of STAGES) {
-      const s = this.stages[st];
-      if (!s) continue;
-      this.stageBusy[st]++;
-      if (s.stalled) {
-        s.inst.stallCycles++;
-        setPhase(s.inst, c, 'stall', s.note ?? undefined);
-      } else setPhase(s.inst, c, st, s.note ?? undefined);
+  private enterMEM(s: Slot, c: number, isMem: boolean) {
+    s.stage = 'MEM';
+    s.inst.memStart = c;
+    s.inst.waitReason = null;
+    if (!isMem) {
+      s.left = 1;
+      s.inst.memEnd = c;
+      setPhase(s.inst, c, 'MEM');
+      return;
     }
+    const width = MEM_WIDTH[s.instr.memKind!];
+    const addr = s.inst.address!;
+    checkRange(this.memory, addr, width);
+    const res = accessCache(this.cache, this.config.cache, addr, width, c)!; // one port, so a line is always free
+    s.left = res.latency;
+    s.inst.memEnd = res.endCycle;
+    s.inst.cacheHit = res.hit;
+    s.inst.state = 'memory';
+    if (s.instr.cls === 'load') {
+      s.inst.result = readValue(this.memory, addr, s.instr.memKind!);
+    } else {
+      const data = this.valueOf(s.instr.src2!, s);
+      writeValue(this.memory, addr, s.instr.memKind!, data);
+      s.inst.result = data;
+    }
+    this.log(c, res.hit ? 'cache-hit' : 'cache-miss', `${this.label(s.inst)} ${s.instr.cls === 'load' ? 'reads' : 'writes'} ${hex(addr)}: cache ${res.hit ? 'HIT' : 'MISS'}, MEM takes ${res.latency} cycle${res.latency > 1 ? 's' : ''} (${c}-${res.endCycle}).`, s.inst.id);
+    setPhase(s.inst, c, 'MEM', res.hit ? 'cache hit' : 'cache miss');
+  }
 
-    // Done when nothing is left before WB (the WB occupant retires in this cycle).
-    if ((['IF', 'ID', 'EX', 'MEM'] as PipeStage[]).every((st) => !this.stages[st]) && this.fetchPC >= this.program.instructions.length) {
+  /** Records one EX cycle; on the last EX cycle a branch is resolved. Returns true on a misprediction. */
+  private recordEX(s: Slot, c: number): boolean {
+    const u = this.unitOf(s.instr);
+    const lat = this.exLatency(s.instr);
+    setPhase(s.inst, c, 'EX', u.prefix === 'EX' && lat === 1 ? 'EX' : `${u.prefix}${s.exCount}`);
+    if (s.instr.cls === 'branch' && s.exCount === lat) return this.resolveBranch(s, c);
+    return false;
+  }
+
+  /** ID -> EX (in order, one per cycle) after the hazard checks. Returns true on a misprediction. */
+  private doID(c: number): boolean {
+    const s = this.flight.find((x) => x.stage === 'ID');
+    if (!s) return false;
+    const blockReason = this.hazard(s, c);
+    if (blockReason) {
+      this.stall(s, c, blockReason.reason, blockReason.stat);
+      return false;
+    }
+    const instr = s.instr;
+    const u = this.unitOf(instr);
+    const lat = this.exLatency(instr);
+    // Read the operands now (from the register file or a forwarding path).
+    const src = (r: RegRef | undefined) => (r ? this.valueOf(r, s) : 0);
+    for (const r of [instr.src1, instr.cls === 'store' ? undefined : instr.src2]) {
+      if (!r) continue;
+      const w = this.writersOf(r, s);
+      s.inst.sources.push({ reg: regName(r), tag: null, producerId: w.length ? w[w.length - 1].inst.id : null, role: r === instr.src1 ? 'j' : 'k' });
+    }
+    switch (instr.cls) {
+      case 'fpAdd':
+      case 'fpMul':
+        s.inst.result = computeAlu(instr.opcode, src(instr.src1), src(instr.src2));
+        break;
+      case 'int':
+        s.inst.result = computeAlu(instr.opcode, src(instr.src1), instr.imm!);
+        break;
+      case 'load':
+      case 'store':
+        s.inst.address = src(instr.src1) + instr.imm!;
+        break;
+      case 'branch':
+        s.inst.actualTaken = null;
+        s.inst.result = branchTaken(instr.opcode, src(instr.src1), src(instr.src2)) ? 1 : 0;
+        break;
+    }
+    if (instr.dest) s.inst.dest = regName(instr.dest);
+    s.stage = 'EX';
+    s.unit = u.unit;
+    s.left = lat;
+    s.exCount = 1;
+    s.inst.issueCycle = c;
+    s.inst.execStart = c;
+    s.inst.execEnd = c + lat - 1;
+    s.inst.state = 'executing';
+    s.inst.waitReason = null;
+    this.log(c, 'exec-start', `${this.label(s.inst)} enters ${u.unit} (${lat} cycle${lat > 1 ? 's' : ''}, ends cycle ${c + lat - 1}).`, s.inst.id);
+    return this.recordEX(s, c);
+  }
+
+  /** Why the instruction in ID cannot enter EX in cycle c (null = it can). */
+  private hazard(s: Slot, c: number): { reason: string; stat: string } | null {
+    const branch = this.flight.find((o) => o.inst.id < s.inst.id && o.instr.cls === 'branch' && (o.inst.actualTaken === null || o.inst.completedCycle! >= c));
+    if (branch) return { reason: `waiting for branch #${branch.inst.id} to resolve`, stat: 'Waiting for branch (ID)' };
+    const instr = s.instr;
+    const sources = [instr.src1, instr.cls === 'store' ? undefined : instr.src2];
+    for (const r of sources) {
+      if (!r) continue;
+      const w = this.writersOf(r, s).find((o) => !PipelineEngine.resultReady(o.inst, c));
+      if (w) return { reason: `RAW: ${regName(r)} is produced by #${w.inst.id} ${w.inst.text}, not ready yet`, stat: 'RAW stalls (ID)' };
+    }
+    if (instr.dest) {
+      const w = this.writersOf(instr.dest, s).find((o) => !PipelineEngine.resultReady(o.inst, c));
+      if (w) return { reason: `WAW: older #${w.inst.id} ${w.inst.text} also writes ${regName(instr.dest)} and has not finished`, stat: 'WAW stalls (ID)' };
+    }
+    return null;
+  }
+
+  /** Branch resolved at the end of its EX. On a misprediction IF and ID are flushed. */
+  private resolveBranch(s: Slot, c: number): boolean {
+    const inst = s.inst;
+    const taken = inst.result === 1;
+    inst.actualTaken = taken;
+    inst.completedCycle = c;
+    inst.mispredicted = taken !== inst.predictedTaken;
+    const { from, to } = updatePredictor(this.predictor, taken, inst.mispredicted, c);
+    this.log(c, 'branch', `${this.label(inst)} resolved at the end of EX: ${taken ? 'TAKEN' : 'NOT TAKEN'} (predicted ${inst.predictedTaken ? 'taken' : 'not taken'}). Prediction bits ${bits(from)} → ${bits(to)}.`, inst.id);
+    if (!inst.mispredicted) return false;
+    const victims = this.flight.filter((o) => o.inst.id > inst.id);
+    for (const v of victims) {
+      v.inst.state = 'flushed';
+      v.inst.flushedCycle = c;
+      v.inst.flushedBy = inst.id;
+      setPhase(v.inst, c, 'flushed', `flushed: wrong path of #${inst.id}`);
+      this.log(c, 'flush', `${this.label(v.inst)} flushed from ${v.stage} (wrong path).`, v.inst.id);
+    }
+    this.flight = this.flight.filter((o) => o.inst.id <= inst.id);
+    this.fetchPC = taken ? s.instr.target! : s.instr.pc + 1;
+    this.log(c, 'mispredict', `MISPREDICTION on ${this.label(inst)}: IF/ID flushed (${victims.length} instruction${victims.length === 1 ? '' : 's'}); the correct instruction is fetched next cycle.`, inst.id);
+    return true;
+  }
+
+  /** IF -> ID when ID is free. */
+  private doIF(c: number) {
+    const s = this.flight.find((x) => x.stage === 'IF');
+    if (!s) return;
+    const idBusy = this.flight.some((x) => x.stage === 'ID');
+    if (idBusy) {
+      this.stall(s, c, 'ID is occupied by a stalled instruction', 'ID busy (IF)');
+      return;
+    }
+    s.stage = 'ID';
+    s.inst.waitReason = null;
+    setPhase(s.inst, c, 'ID');
+  }
+
+  /** Fetches one instruction into IF, following the branch predictor. */
+  private fetch(c: number) {
+    if (this.fetchPC >= this.program.instructions.length || this.flight.some((x) => x.stage === 'IF')) return;
+    const instr = this.program.instructions[this.fetchPC];
+    const inst = newDynInst(this.insts.length + 1, instr);
+    inst.fetchCycle = c;
+    if (instr.cls === 'branch') {
+      inst.predictedTaken = predict(this.predictor);
+      this.fetchPC = inst.predictedTaken ? instr.target! : instr.pc + 1;
+    } else {
+      this.fetchPC++;
+    }
+    setPhase(inst, c, 'IF', instr.cls === 'branch' ? `predicted ${inst.predictedTaken ? 'taken' : 'not taken'}` : undefined);
+    this.insts.push(inst);
+    this.flight.push({ inst, instr, stage: 'IF', left: 1, unit: '', exCount: 0, stalled: false, note: null });
+  }
+
+  private finishCycle(c: number) {
+    if (this.fetchPC >= this.program.instructions.length && this.flight.every((s) => s.stage === 'WB')) {
       this.done = true;
       this.haltReason = 'completed';
       this.log(c, 'done', `Program completed in ${c} cycles.`);
@@ -263,125 +445,12 @@ export class PipelineEngine implements Simulator {
     }
   }
 
-  private doEX(slot: Slot, c: number) {
-    const inst = slot.inst;
-    const instr = this.instr(inst);
-    const lat = this.config.latencies[instr.latencyKey];
-    slot.done = c + lat - 1;
-    inst.execStart = c;
-    inst.execEnd = slot.done;
-    inst.state = 'executing';
-    const a = this.valueOf(instr.src1, inst);
-    switch (instr.cls) {
-      case 'fpAdd':
-      case 'fpMul':
-        inst.result = computeAlu(inst.opcode, a, this.valueOf(instr.src2, inst));
-        break;
-      case 'int':
-        inst.result = computeAlu(inst.opcode, a, instr.imm!);
-        break;
-      case 'load':
-      case 'store': {
-        const addr = a + instr.imm!;
-        checkRange(this.memory, addr, MEM_WIDTH[instr.memKind!]);
-        inst.address = addr;
-        inst.addrStart = c;
-        inst.addrEnd = slot.done;
-        if (instr.cls === 'store') inst.result = this.valueOf(instr.src2, inst);
-        break;
-      }
-      case 'branch':
-        inst.actualTaken = null;
-        inst.result = branchTaken(inst.opcode, a, this.valueOf(instr.src2, inst)) ? 1 : 0;
-        break;
-    }
-    this.log(c, 'exec-start', `${this.label(inst)} enters EX (${lat} cycle${lat > 1 ? 's' : ''}).`, inst.id);
-  }
-
-  private doMEM(slot: Slot, c: number) {
-    const inst = slot.inst;
-    const instr = this.instr(inst);
-    inst.memStart = c;
-    if (instr.cls === 'load' || instr.cls === 'store') {
-      const res = accessCache(this.cache, this.config.cache, inst.address!, MEM_WIDTH[instr.memKind!], c);
-      slot.done = res.endCycle;
-      inst.cacheHit = res.hit;
-      if (instr.cls === 'load') {
-        inst.result = readValue(this.memory, inst.address!, instr.memKind!);
-      } else {
-        writeValue(this.memory, inst.address!, instr.memKind!, inst.result!);
-      }
-      for (const b of res.blocks) {
-        this.log(c, b.hit ? 'cache-hit' : 'cache-miss', `${this.label(inst)}: cache ${b.hit ? 'HIT' : 'MISS'} on block ${b.block} (line ${b.line})${b.evictedBlock !== null ? `, evicted block ${b.evictedBlock}` : ''}.`, inst.id);
-      }
-      this.log(
-        c,
-        'mem-start',
-        `${this.label(inst)} ${instr.cls === 'load' ? 'reads' : 'writes'} ${hex(inst.address)} (${instr.cls === 'store' ? fmtNum(inst.result) : 'value ' + fmtNum(inst.result)}), done in cycle ${res.endCycle}.`,
-        inst.id,
-      );
-    } else {
-      slot.done = c;
-    }
-    inst.memEnd = slot.done;
-    inst.state = 'memory';
-  }
-
-  private doWB(slot: Slot, c: number) {
-    const inst = slot.inst;
-    const instr = this.instr(inst);
-    inst.writeCycle = c;
-    inst.finishedCycle = c;
-    inst.completedCycle = inst.memEnd;
-    inst.state = 'finished';
-    if (instr.dest && !(instr.dest.kind === 'R' && instr.dest.index === 0) && instr.cls !== 'store') {
-      this.regs[instr.dest.kind][instr.dest.index].value = inst.result!;
-      this.log(c, 'writeback', `${this.label(inst)} writes ${regName(instr.dest)} = ${fmtNum(inst.result)}.`, inst.id);
-    }
-    this.pendingWriters = this.pendingWriters.filter((p) => p !== inst);
-  }
-
-  private resolveBranch(inst: DynInst, c: number) {
-    const instr = this.instr(inst);
-    const taken = inst.result === 1;
-    inst.actualTaken = taken;
-    inst.mispredicted = taken !== inst.predictedTaken;
-    const { from, to } = updatePredictor(this.predictor, inst.pc, taken, inst.mispredicted, c);
-    this.log(
-      c,
-      'branch',
-      `${this.label(inst)} resolved ${taken ? 'TAKEN' : 'NOT TAKEN'} (predicted ${inst.predictedTaken ? 'taken' : 'not taken'}). Predictor ${PREDICTOR_STATE_SHORT[from]} → ${PREDICTOR_STATE_SHORT[to]}.`,
-      inst.id,
-    );
-    if (!inst.mispredicted) return;
-    const flushed: DynInst[] = [];
-    for (const st of ['IF', 'ID'] as const) {
-      const s = this.stages[st];
-      if (!s) continue;
-      const v = s.inst;
-      v.state = 'flushed';
-      v.flushedCycle = c;
-      v.flushedBy = inst.id;
-      setPhase(v, c, 'flushed', `flushed by misprediction of #${inst.id}`);
-      this.pendingWriters = this.pendingWriters.filter((p) => p !== v);
-      this.stages[st] = null;
-      flushed.push(v);
-      this.controlFlushes++;
-    }
-    this.fetchPC = taken ? instr.target! : inst.pc + 1;
-    this.log(
-      c,
-      'mispredict',
-      `MISPREDICTION on ${this.label(inst)}: flushed ${flushed.length ? flushed.map((f) => '#' + f.id).join(', ') : 'nothing'} from IF/ID; fetch redirected to ${this.fetchPC >= this.program.instructions.length ? 'program end' : `instruction ${this.fetchPC}`}.`,
-      inst.id,
-    );
-  }
+  // ------------------------------------------------------------- outputs
 
   snapshot(): PipelineSnapshot {
-    const stages = {} as Record<PipeStage, StageSlot | null>;
-    for (const st of STAGES) {
-      const s = this.stages[st];
-      stages[st] = s ? { instId: s.inst.id, text: s.inst.text, enteredCycle: s.entered, doneCycle: s.done, stalled: s.stalled, note: s.note } : null;
+    const stages: Record<PipeStage, StageSlot[]> = { IF: [], ID: [], EX: [], MEM: [], WB: [] };
+    for (const s of this.flight) {
+      stages[s.stage].push({ instId: s.inst.id, text: s.inst.text, unit: s.stage === 'EX' ? s.unit : null, remaining: s.left - 1, stalled: s.stalled, note: s.note });
     }
     return structuredClone({
       mode: 'pipeline' as const,
@@ -399,24 +468,20 @@ export class PipelineEngine implements Simulator {
 
   stats(): SimStats {
     const completed = this.insts.filter((i) => i.state === 'finished').length;
-    const flushed = this.insts.filter((i) => i.state === 'flushed').length;
     const branches = this.insts.filter((i) => i.cls === 'branch' && i.actualTaken !== null);
     const mispredictions = branches.filter((b) => b.mispredicted).length;
     const cycles = this.cycle;
+    const stallCycles = Object.values(this.stallCount).reduce((a, b) => a + b, 0);
     return {
       mode: 'pipeline',
       cycles,
       completed,
       issued: this.insts.length,
-      flushed,
+      flushed: this.insts.filter((i) => i.state === 'flushed').length,
       cpi: completed ? cycles / completed : 0,
       ipc: cycles ? completed / cycles : 0,
-      stallCycles: this.dataStalls + this.structStalls,
-      stallBreakdown: {
-        'Data hazard stalls (RAW)': this.dataStalls,
-        'Structural stalls (EX busy)': this.structStalls,
-        'Flushed slots (control)': this.controlFlushes,
-      },
+      stallCycles,
+      stallBreakdown: { ...this.stallCount },
       cacheAccesses: this.cache.accesses,
       cacheHits: this.cache.hits,
       cacheMisses: this.cache.misses,
@@ -424,9 +489,9 @@ export class PipelineEngine implements Simulator {
       branches: branches.length,
       mispredictions,
       predictionAccuracy: branches.length ? (branches.length - mispredictions) / branches.length : 0,
-      forwards: 0,
+      forwards: this.forwards,
       cdbConflicts: 0,
-      utilization: (['EX', 'MEM'] as PipeStage[]).map((st) => ({ name: `${st} stage`, value: cycles ? this.stageBusy[st] / cycles : 0 })),
+      utilization: Object.entries(this.unitBusy).map(([name, busy]) => ({ name: `${name} unit`, value: cycles ? Math.min(1, busy / cycles) : 0 })),
     };
   }
 }

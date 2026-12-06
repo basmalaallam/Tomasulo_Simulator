@@ -1,0 +1,7 @@
+; Independent FP divides (pipelined)
+; Two independent DIV.D (40 cycles each). In the regular pipeline the divider is pipelined, so the second enters one cycle after the first.
+; Initial values (set them in Configuration, or load this example from the Test programs page): F2=20, F4=2.
+DIV.D F0, F2, F4
+DIV.D F6, F2, F4
+ADD.D F8, F2, F4
+ADD.D F10, F2, F4

@@ -53,9 +53,8 @@ export function InstDrawer() {
         <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>{OPCODES[inst.opcode].description}</div>
         {mode === 'tomasulo' && row('Station / buffer', <span className="mono">{inst.tag}</span>)}
         {mode === 'pipeline' && row('Fetched (IF)', cyc(inst.fetchCycle))}
-        {row(mode === 'tomasulo' ? 'Issued' : 'Decoded (ID)', cyc(inst.issueCycle))}
+        {row(mode === 'tomasulo' ? 'Issued' : 'Entered EX', cyc(inst.issueCycle))}
         {inst.stallCycles > 0 && row(mode === 'tomasulo' ? 'Issue stall' : 'Stall cycles', <span className="mono" style={{ color: 'var(--amber)' }}>{inst.stallCycles} cycle(s)</span>)}
-        {(inst.cls === 'load' || inst.cls === 'store') && mode === 'tomasulo' && row('Address stage', at(inst.addrStart, c) !== null ? <span className="mono">{inst.addrStart}–{at(inst.addrEnd, c) ?? '…'}</span> : <span className="dash">—</span>)}
         {!(mode === 'tomasulo' && (inst.cls === 'load' || inst.cls === 'store')) && row('Execute', at(inst.execStart, c) !== null ? <span className="mono">cycles {inst.execStart}–{at(inst.execEnd, c) ?? '…'}</span> : <span className="dash">—</span>)}
         {(inst.cls === 'load' || inst.cls === 'store') && row('Memory access', at(inst.memStart, c) !== null ? <span className="mono">cycles {inst.memStart}–{at(inst.memEnd, c) ?? '…'}</span> : <span className="dash">—</span>)}
         {inst.cls !== 'branch' && row(inst.cls === 'store' && mode === 'tomasulo' ? 'Commit to memory' : mode === 'tomasulo' ? 'Write result (CDB)' : 'Write back', cyc(inst.writeCycle))}
@@ -97,8 +96,8 @@ export function InstDrawer() {
         )}
 
         {(inst.cls === 'load' || inst.cls === 'store' || inst.cls === 'branch' || inst.result !== null) && <div className="divider" />}
-        {inst.address !== null && at(inst.addrEnd ?? inst.execStart, c) !== null && row('Effective address', <span className="mono">{inst.address} ({hex(inst.address)})</span>)}
-        {at(inst.memStart, c) !== null && row('Data source', inst.forwardedFrom ? <span>forwarded from store <button className="btn sm" onClick={() => select(inst.forwardedFrom)}>#{inst.forwardedFrom}</button></span> : inst.cacheHit ? <Badge tone="teal">cache hit</Badge> : <Badge tone="amber">cache miss</Badge>)}
+        {inst.address !== null && at(mode === 'tomasulo' ? inst.issueCycle : inst.execStart, c) !== null && row('Effective address', <span className="mono">{inst.address} ({hex(inst.address)})</span>)}
+        {at(inst.memStart, c) !== null && row('Cache', inst.cacheHit ? <Badge tone="teal">hit</Badge> : <Badge tone="amber">miss</Badge>)}
         {inst.cls !== 'branch' && inst.result !== null && at(inst.completedCycle ?? inst.memStart ?? inst.execStart, c) !== null && row(inst.cls === 'store' ? 'Stored value' : 'Result', <span className="mono">{fmtNum(inst.result)}</span>)}
         {inst.cls === 'branch' && (
           <>

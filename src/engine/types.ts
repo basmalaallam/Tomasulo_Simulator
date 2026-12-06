@@ -1,27 +1,30 @@
 /**
  * Core type definitions shared by the parser, the Tomasulo engine and the
- * regular in-order pipeline engine. Nothing in src/engine depends on React.
+ * regular pipeline engine. Nothing in src/engine depends on React.
  */
 
 export type Opcode =
   | 'ADD.D' | 'SUB.D' | 'MUL.D' | 'DIV.D'
-  | 'ADD.S' | 'SUB.S' | 'MUL.S' | 'DIV.S'
   | 'ADDI' | 'SUBI'
-  | 'LW' | 'LD' | 'L.S' | 'L.D'
-  | 'SW' | 'SD' | 'S.S' | 'S.D'
-  | 'BNE' | 'BEQ';
+  | 'LW' | 'LD' | 'L.D'
+  | 'SW' | 'SD' | 'S.D'
+  | 'BNE' | 'BEQ' | 'BNEZ' | 'BEQZ';
 
 /** Functional class of an instruction (decides the reservation-station group). */
 export type InstrClass = 'fpAdd' | 'fpMul' | 'int' | 'load' | 'store' | 'branch';
 
-/** User-configurable latency categories. */
-export type LatencyKey = 'fpAdd' | 'fpSub' | 'fpMul' | 'fpDiv' | 'intAlu' | 'load' | 'store' | 'branch';
+/**
+ * User-configurable execution latencies. Loads and stores have no entry here:
+ * their execution time is the cache time (hit latency, plus the miss penalty
+ * on a miss), as required by the project clarifications.
+ */
+export type LatencyKey = 'fpAdd' | 'fpSub' | 'fpMul' | 'fpDiv' | 'intAlu' | 'branch';
 
 /** Reservation station / buffer groups. Branches use the integer stations. */
 export type StationGroup = 'fpAdd' | 'fpMul' | 'int' | 'load' | 'store';
 
-/** Memory access kinds (width + interpretation). */
-export type MemKind = 'word' | 'dword' | 'single' | 'double';
+/** Memory access kinds: LW/SW = word (4 B), LD/SD = dword (8 B), L.D/S.D = double (8 B). */
+export type MemKind = 'word' | 'dword' | 'double';
 export type MemInitKind = MemKind | 'byte';
 
 export type RegKind = 'R' | 'F';
@@ -35,16 +38,17 @@ export interface Instruction {
   pc: number;
   /** 1-based source line. */
   line: number;
-  /** Canonical assembly text, e.g. "L.D F0, 0(R1)". */
+  /** Assembly text as displayed, e.g. "L.D F0, 0(R1)". */
   text: string;
   opcode: Opcode;
   cls: InstrClass;
-  latencyKey: LatencyKey;
+  /** Latency key for ALU and branch instructions (loads/stores use the cache time). */
+  latencyKey: LatencyKey | null;
   /** Destination register (ALU ops and loads). */
   dest?: RegRef;
   /** ALU source 1 / memory base register / branch first operand. */
   src1?: RegRef;
-  /** ALU source 2 / store data register / branch second operand. */
+  /** FP source 2 / store data register / branch second operand (R0 for BEQZ/BNEZ). */
   src2?: RegRef;
   /** Immediate (ADDI/SUBI) or memory offset (loads/stores). */
   imm?: number;
@@ -82,26 +86,32 @@ export interface CacheConfig {
   blockSize: number;
   /** Cycles for a cache hit. */
   hitLatency: number;
-  /** Extra cycles added for every missing block. */
+  /** Extra cycles added on a miss (per missing block). */
   missPenalty: number;
 }
 
-export type CdbPolicy = 'oldest' | 'first-completed';
+/**
+ * How unspecified memory is filled before the run:
+ *  - 'double': every 8-byte aligned slot holds a random double 1..10 (for L.D)
+ *  - 'word':   every 4-byte aligned slot holds a random integer 1..10 (for LW)
+ *  - 'zero':   all bytes are 0
+ */
+export type RandomMemoryMode = 'double' | 'word' | 'zero';
 
 export interface SimConfig {
   latencies: Record<LatencyKey, number>;
   stations: Record<StationGroup, number>;
   queueSize: number;
-  /** Number of results that may be broadcast per cycle (1 = single CDB). */
-  cdbCount: number;
-  cdbPolicy: CdbPolicy;
   cache: CacheConfig;
   memorySize: number;
-  /** Initial 2-bit counter value for every branch: 0=SNT 1=WNT 2=WT 3=ST. */
+  randomMemory: RandomMemoryMode;
+  /** Seed of the random generator, so a run can be repeated exactly. */
+  memorySeed: number;
+  /** Initial value of the 2-bit prediction counter: 0=SNT 1=WNT 2=WT 3=ST (required: 3 = 11). */
   predictorInitial: number;
-  pipelineForwarding: boolean;
   maxCycles: number;
   initialRegisters: { R: Record<number, number>; F: Record<number, number> };
+  /** Explicit memory values; they override the random fill. */
   initialMemory: MemInit[];
 }
 
@@ -122,7 +132,6 @@ export type PhaseKind =
   | 'issue'
   | 'wait-operands'
   | 'wait-branch'
-  | 'addr'
   | 'mem-wait'
   | 'mem'
   | 'exec'
@@ -151,17 +160,10 @@ export interface SourceDep {
   tag: string | null;
   /** Dynamic id of the producing instruction, if any. */
   producerId: number | null;
-  /** Role of the operand. */
   role: 'j' | 'k';
 }
 
-export type InstState =
-  | 'waiting'
-  | 'executing'
-  | 'memory'
-  | 'completed'
-  | 'finished'
-  | 'flushed';
+export type InstState = 'waiting' | 'executing' | 'memory' | 'completed' | 'finished' | 'flushed';
 
 /** One dynamic instance of a static instruction. */
 export interface DynInst {
@@ -175,8 +177,6 @@ export interface DynInst {
   issueCycle: number | null;
   execStart: number | null;
   execEnd: number | null;
-  addrStart: number | null;
-  addrEnd: number | null;
   memStart: number | null;
   memEnd: number | null;
   /** Cycle in which the result became ready (end of execution). */
@@ -190,7 +190,6 @@ export interface DynInst {
   state: InstState;
   result: number | null;
   address: number | null;
-  forwardedFrom: number | null;
   cacheHit: boolean | null;
   predictedTaken: boolean | null;
   actualTaken: boolean | null;
@@ -198,7 +197,7 @@ export interface DynInst {
   sources: SourceDep[];
   dest: string | null;
   phases: PhaseEntry[];
-  /** Cycles spent stalled before issue (Tomasulo) or in IF/ID (pipeline). */
+  /** Cycles spent stalled before issue (Tomasulo) or in the pipeline (pipeline). */
   stallCycles: number;
   waitReason: string | null;
 }
@@ -237,11 +236,11 @@ export interface SimEvent {
 export interface CacheLine {
   index: number;
   valid: boolean;
-  /** Block number = floor(address / blockSize). */
+  /** Block number = floor(address / blockSize); the tag of a fully associative cache. */
   block: number;
   lastUsed: number;
   loadedCycle: number;
-  /** Cycle in which the block fill completes. */
+  /** Cycle in which the block fill completes (the line is "filling" until then). */
   readyCycle: number;
   hits: number;
   lastAccess: 'hit' | 'miss' | null;
@@ -258,18 +257,14 @@ export interface CacheState {
   evictions: number;
 }
 
-export interface PredictorEntry {
-  pc: number;
+/** The single 2-bit prediction counter (no PHT needed, per the clarifications). */
+export interface PredictorState {
+  initial: number;
   counter: number;
   predictions: number;
   mispredictions: number;
   lastOutcome: boolean | null;
   lastTransition: { from: number; to: number; cycle: number } | null;
-}
-
-export interface PredictorState {
-  initial: number;
-  entries: Record<number, PredictorEntry>;
 }
 
 export type StationStatus = 'free' | 'waiting' | 'ready' | 'executing' | 'memory' | 'completed';
@@ -285,7 +280,7 @@ export interface StationEntry {
   vk: number | null;
   qj: string | null;
   qk: string | null;
-  /** Immediate / offset, then effective address (memory) or branch target. */
+  /** Effective address (loads/stores), immediate is in Vk for ADDI/SUBI, target for branches. */
   a: number | null;
   /** Cycle in which Vj / Vk became available. */
   rj: number;
@@ -302,22 +297,35 @@ export interface QueueEntry {
   text: string;
   fetchedCycle: number;
   predictedTaken: boolean | null;
-  stallCycles: number;
+  /** One entry per cycle the instruction could not issue, with the reason. */
+  stalls: { cycle: number; reason: string }[];
 }
 
 export interface CdbRecord {
   cycle: number;
-  policy: CdbPolicy;
   published: { tag: string; instId: number; value: number; text: string }[];
   waiting: { tag: string; instId: number; text: string }[];
+}
+
+/** One of the two Tomasulo memory ports while it is busy. */
+export interface MemPort {
+  instId: number;
+  text: string;
+  address: number;
+  blocks: number[];
+  start: number;
+  end: number;
+  hit: boolean;
 }
 
 export type PipeStage = 'IF' | 'ID' | 'EX' | 'MEM' | 'WB';
 export interface StageSlot {
   instId: number;
   text: string;
-  enteredCycle: number;
-  doneCycle: number;
+  /** Functional unit for EX (INT, FP-ADD, FP-MUL, FP-DIV). */
+  unit: string | null;
+  /** Cycles left in this stage after the current one. */
+  remaining: number;
   stalled: boolean;
   note: string | null;
 }
@@ -338,11 +346,13 @@ export interface TomasuloSnapshot extends BaseSnapshot {
   stations: Record<StationGroup, StationEntry[]>;
   queue: QueueEntry[];
   cdb: CdbRecord | null;
+  memPorts: MemPort[];
 }
 
 export interface PipelineSnapshot extends BaseSnapshot {
   mode: 'pipeline';
-  stages: Record<PipeStage, StageSlot | null>;
+  /** Several instructions can be in EX (pipelined units) and in MEM at once. */
+  stages: Record<PipeStage, StageSlot[]>;
 }
 
 export type Snapshot = TomasuloSnapshot | PipelineSnapshot;
@@ -364,6 +374,7 @@ export interface SimStats {
   branches: number;
   mispredictions: number;
   predictionAccuracy: number;
+  /** Operands taken from a forwarding path (pipeline only). */
   forwards: number;
   cdbConflicts: number;
   utilization: { name: string; value: number }[];

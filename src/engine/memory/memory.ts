@@ -1,14 +1,41 @@
 import { MEM_WIDTH } from '../isa';
-import type { MemInit, MemInitKind } from '../types';
+import type { MemInit, MemInitKind, RandomMemoryMode } from '../types';
 import { SimulationError } from '../types';
 
 /**
- * Byte-addressable, little-endian main memory: a flat Uint8Array where every
- * element is one byte. Multi-byte values are encoded with a DataView.
+ * Main memory: an array of bytes (byte addressable). Multi-byte values are
+ * stored little-endian (lowest byte at the lowest address):
+ *   LW/SW  4 bytes, signed integer
+ *   LD/SD  8 bytes, signed integer
+ *   L.D/S.D 8 bytes, IEEE-754 double
  */
 
-export function createMemory(size: number, init: MemInit[] = []): Uint8Array {
+/** Small seeded random generator (mulberry32) so the same seed gives the same memory. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Creates the memory. First every slot gets a random value 1..10
+ * ('double': one double per 8 bytes, 'word': one 32-bit integer per 4 bytes),
+ * then the explicit values from the configuration overwrite their bytes.
+ */
+export function createMemory(size: number, init: MemInit[] = [], mode: RandomMemoryMode = 'zero', seed = 1): Uint8Array {
   const mem = new Uint8Array(size);
+  if (mode !== 'zero') {
+    const rand = seededRandom(seed);
+    const step = mode === 'double' ? 8 : 4;
+    for (let addr = 0; addr + step <= size; addr += step) {
+      writeValue(mem, addr, mode, 1 + Math.floor(rand() * 10));
+    }
+  }
   for (const m of init) writeValue(mem, m.address, m.kind, m.value);
   return mem;
 }
@@ -26,9 +53,6 @@ export function encodeValue(kind: MemInitKind, value: number): Uint8Array {
       break;
     case 'dword':
       dv.setBigInt64(0, BigInt.asIntN(64, BigInt(Math.trunc(v))), true);
-      break;
-    case 'single':
-      dv.setFloat32(0, value, true);
       break;
     case 'double':
       dv.setFloat64(0, value, true);
@@ -48,8 +72,6 @@ export function decodeValue(kind: MemInitKind, bytes: Uint8Array): number {
       return dv.getInt32(0, true);
     case 'dword':
       return Number(dv.getBigInt64(0, true));
-    case 'single':
-      return dv.getFloat32(0, true);
     case 'double':
       return dv.getFloat64(0, true);
   }
@@ -75,28 +97,7 @@ export function writeValue(mem: Uint8Array, address: number, kind: MemInitKind, 
   mem.set(encodeValue(kind, value), address);
 }
 
-/** True if byte ranges [a, a+aw) and [b, b+bw) overlap. */
+/** True if byte ranges [a, a+aw) and [b, b+bw) share at least one byte (an address clash). */
 export function rangesOverlap(a: number, aw: number, b: number, bw: number): boolean {
   return a < b + bw && b < a + aw;
-}
-
-/** True if [outer, outer+ow) fully contains [inner, inner+iw). */
-export function rangeContains(outer: number, ow: number, inner: number, iw: number): boolean {
-  return inner >= outer && inner + iw <= outer + ow;
-}
-
-/**
- * Store-to-load forwarding: extract the bytes a load needs from the bytes a
- * store will write, then reinterpret them with the load's type.
- */
-export function forwardValue(
-  storeKind: MemInitKind,
-  storeAddr: number,
-  storeValue: number,
-  loadKind: MemInitKind,
-  loadAddr: number,
-): number {
-  const bytes = encodeValue(storeKind, storeValue);
-  const start = loadAddr - storeAddr;
-  return decodeValue(loadKind, bytes.subarray(start, start + MEM_WIDTH[loadKind]));
 }

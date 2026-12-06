@@ -9,7 +9,6 @@ import type { LatencyKey, MemInitKind, StationGroup } from '../engine/types';
 
 const MEM_KINDS: { id: MemInitKind; label: string }[] = [
   { id: 'double', label: 'double (8 B, L.D)' },
-  { id: 'single', label: 'single (4 B, L.S)' },
   { id: 'dword', label: 'int64 (8 B, LD)' },
   { id: 'word', label: 'int32 (4 B, LW)' },
   { id: 'byte', label: 'byte (1 B)' },
@@ -74,7 +73,7 @@ export function ConfigPage() {
           </div>
           <div className="callout info" style={{ marginTop: 12 }}>
             <Settings2 size={15} />
-            <div>Loads and stores spend the address latency computing <span className="mono">base + offset</span>, then access the data cache: <b>hit latency</b> on a hit, <b>hit latency + miss penalty</b> per missing block on a miss.</div>
+            <div>Loads and stores have no latency of their own: their execution time is the data cache time, <b>hit latency</b> on a hit and <b>hit latency + miss penalty</b> on a miss. In Tomasulo the address is computed at issue; in the pipeline it takes the 1-cycle EX stage.</div>
           </div>
         </Panel>
 
@@ -93,7 +92,7 @@ export function ConfigPage() {
             <NumberField label="Total cache size" value={config.cache.size} suffix="bytes" disabled={locked} error={err('cache.size')} onChange={(v) => updateConfig((c) => (c.cache.size = v))} />
             <NumberField label="Block size" value={config.cache.blockSize} suffix="bytes" disabled={locked} error={err('cache.blockSize')} help="Power of two" onChange={(v) => updateConfig((c) => (c.cache.blockSize = v))} />
             <NumberField label="Hit latency" value={config.cache.hitLatency} suffix="cycles" disabled={locked} error={err('cache.hitLatency')} onChange={(v) => updateConfig((c) => (c.cache.hitLatency = v))} />
-            <NumberField label="Miss penalty" value={config.cache.missPenalty} suffix="cycles" disabled={locked} error={err('cache.missPenalty')} help="Added per missing block" onChange={(v) => updateConfig((c) => (c.cache.missPenalty = v))} />
+            <NumberField label="Miss penalty" value={config.cache.missPenalty} suffix="cycles" disabled={locked} error={err('cache.missPenalty')} help="Miss time = hit latency + penalty" onChange={(v) => updateConfig((c) => (c.cache.missPenalty = v))} />
           </div>
           <div className="faint" style={{ fontSize: 12, marginTop: 10 }}>
             {Number.isInteger(lines) && lines > 0 ? `${lines} line${lines > 1 ? 's' : ''}; block number = ⌊address / ${config.cache.blockSize}⌋. The cache starts empty and only data accesses use it.` : 'Cache size must be a multiple of the block size.'}
@@ -102,32 +101,27 @@ export function ConfigPage() {
 
         <Panel title="Machine options" icon={<Cpu size={15} />} actions={resetBtn('other')}>
           <div className="grid cols-2" style={{ gap: 12 }}>
-            <NumberField label="Common data buses" value={config.cdbCount} disabled={locked} error={err('cdbCount')} help="Results broadcast per cycle (1 = classic)" onChange={(v) => updateConfig((c) => (c.cdbCount = v))} />
             <label className="field">
-              <span className="field-label">CDB arbitration</span>
-              <select className="select" disabled={locked} value={config.cdbPolicy} onChange={(e) => updateConfig((c) => (c.cdbPolicy = e.target.value as 'oldest' | 'first-completed'))}>
-                <option value="oldest">Oldest instruction first (default)</option>
-                <option value="first-completed">First completed first</option>
-              </select>
-              <span className="field-help">Ties are always broken by age</span>
-            </label>
-            <label className="field">
-              <span className="field-label">Predictor initial state</span>
+              <span className="field-label">Prediction bits at start</span>
               <select className="select" disabled={locked} value={config.predictorInitial} onChange={(e) => updateConfig((c) => (c.predictorInitial = Number(e.target.value)))}>
                 {PREDICTOR_STATE_NAMES.map((n, i) => (
-                  <option key={n} value={i}>{i.toString(2).padStart(2, '0')} · {n}</option>
+                  <option key={n} value={i}>{i.toString(2).padStart(2, '0')} · {n}{i === 3 ? ' (required)' : ''}</option>
                 ))}
               </select>
+              <span className="field-help">The project requires 11 (Strongly Taken)</span>
             </label>
+            <label className="field">
+              <span className="field-label">Initial memory contents</span>
+              <select className="select" disabled={locked} value={config.randomMemory} onChange={(e) => updateConfig((c) => (c.randomMemory = e.target.value as typeof c.randomMemory))}>
+                <option value="double">Random 1-10 as doubles (one per 8 bytes, for L.D)</option>
+                <option value="word">Random 1-10 as 32-bit integers (one per 4 bytes, for LW)</option>
+                <option value="zero">All zero</option>
+              </select>
+              <span className="field-help">Values in "Initial memory values" below override the random ones</span>
+            </label>
+            <NumberField label="Random seed" value={config.memorySeed} disabled={locked || config.randomMemory === 'zero'} error={err('memorySeed')} help="Same seed = same memory (both architectures use it)" onChange={(v) => updateConfig((c) => (c.memorySeed = v))} />
             <NumberField label="Memory size" value={config.memorySize} suffix="bytes" disabled={locked} error={err('memorySize')} onChange={(v) => updateConfig((c) => (c.memorySize = v))} />
             <NumberField label="Safety cycle limit" value={config.maxCycles} suffix="cycles" disabled={locked} error={err('maxCycles')} help="Stops runaway loops" onChange={(v) => updateConfig((c) => (c.maxCycles = v))} />
-            <label className="field">
-              <span className="field-label">Regular pipeline</span>
-              <label className="check" style={{ height: 32 }}>
-                <input type="checkbox" disabled={locked} checked={config.pipelineForwarding} onChange={(e) => updateConfig((c) => (c.pipelineForwarding = e.target.checked))} />
-                Data forwarding
-              </label>
-            </label>
           </div>
         </Panel>
 
@@ -194,7 +188,7 @@ export function ConfigPage() {
                         </select>
                       </td>
                       <td>
-                        <NumberField label="" value={m.value} integer={m.kind === 'double' || m.kind === 'single' ? false : true} disabled={locked} onChange={(v) => updateConfig((c) => (c.initialMemory[i].value = v))} />
+                        <NumberField label="" value={m.value} integer={m.kind !== 'double'} disabled={locked} onChange={(v) => updateConfig((c) => (c.initialMemory[i].value = v))} />
                       </td>
                       <td className="num">
                         <button className="icon-btn sm" disabled={locked} onClick={() => updateConfig((c) => c.initialMemory.splice(i, 1))} aria-label="Remove memory value">

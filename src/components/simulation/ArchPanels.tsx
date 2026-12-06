@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Bus, Clock3, GitBranch, ListOrdered, ScrollText } from 'lucide-react';
-import { fmtNum, hex } from '../../engine/common';
+import { fmtNum } from '../../engine/common';
 import { GROUP_LABEL } from '../../engine/isa';
-import { PREDICTOR_STATE_NAMES, PREDICTOR_STATE_SHORT } from '../../engine/branchPredictor/predictor';
+import { bits, PREDICTOR_STATE_NAMES } from '../../engine/branchPredictor/predictor';
 import type { DynInst, EventType, PipeStage, RegisterFile, SimEvent, Snapshot, StationEntry, StationGroup, TomasuloSnapshot } from '../../engine/types';
 import { useSim } from '../../store/simStore';
 import { useSimView } from '../../hooks/useSimView';
@@ -34,7 +34,7 @@ export function StatusTable({ insts, cycle, selectedId, related }: { insts: DynI
             <th>Instruction</th>
             {mode === 'tomasulo' && <th>Station</th>}
             {mode === 'pipeline' && <th className="num">IF</th>}
-            <th className="num">{mode === 'tomasulo' ? 'Issue' : 'ID'}</th>
+            <th className="num">{mode === 'tomasulo' ? 'Issue' : 'EX start'}</th>
             <th className="num">Execute</th>
             <th className="num">Memory</th>
             <th className="num">{mode === 'tomasulo' ? 'Write result' : 'WB'}</th>
@@ -47,16 +47,13 @@ export function StatusTable({ insts, cycle, selectedId, related }: { insts: DynI
             const st = instStatusAt(i, cycle);
             const flushed = i.flushedCycle !== null && i.flushedCycle <= cycle;
             const notes: string[] = [];
-            if (at(i.memStart, cycle) !== null) {
-              if (i.forwardedFrom) notes.push(`forwarded from #${i.forwardedFrom}`);
-              else if (i.cacheHit !== null) notes.push(i.cacheHit ? 'cache hit' : 'cache miss');
-            }
-            if (i.address !== null && at(i.addrEnd ?? i.execEnd, cycle) !== null) notes.push(hex(i.address));
+            if (at(i.memStart, cycle) !== null && i.cacheHit !== null) notes.push(i.cacheHit ? 'cache hit' : 'cache miss');
+            if (i.address !== null && at(mode === 'tomasulo' ? i.issueCycle : i.execStart, cycle) !== null) notes.push(`addr ${i.address}`);
             if (i.cls === 'branch') {
               notes.push(`pred ${i.predictedTaken ? 'T' : 'NT'}`);
               if (i.actualTaken !== null && at(i.execEnd, cycle) !== null) notes.push(`actual ${i.actualTaken ? 'T' : 'NT'}`);
             }
-            if (i.stallCycles && mode === 'tomasulo') notes.push(`issue stall ${i.stallCycles}c`);
+            if (i.stallCycles) notes.push(`${mode === 'tomasulo' ? 'issue stall' : 'stalled'} ${i.stallCycles}c`);
             return (
               <tr key={i.id} className={`clickable ${i.id === selectedId ? 'sel' : related.has(i.id) ? 'dep' : ''} ${flushed ? 'flushed' : ''}`} onClick={() => select(i.id === selectedId ? null : i.id)}>
                 <td className="mono faint">{i.id}</td>
@@ -65,8 +62,8 @@ export function StatusTable({ insts, cycle, selectedId, related }: { insts: DynI
                 {mode === 'tomasulo' && <td className="tag">{i.tag}</td>}
                 {mode === 'pipeline' && <td className="num">{one(i.fetchCycle)}</td>}
                 <td className="num">{one(i.issueCycle)}</td>
-                <td className="num">{r(i.execStart, i.cls === 'load' || i.cls === 'store' ? i.addrEnd : i.execEnd)}</td>
-                <td className="num">{r(i.memStart, i.memEnd)}</td>
+                <td className="num">{mode === 'tomasulo' && (i.cls === 'load' || i.cls === 'store') ? <span className="dash">—</span> : r(i.execStart, i.execEnd)}</td>
+                <td className="num">{mode === 'pipeline' && i.cls !== 'load' && i.cls !== 'store' ? one(i.memStart) : r(i.memStart, i.memEnd)}</td>
                 <td className="num">{one(i.writeCycle)}</td>
                 <td>
                   <Badge tone={st.tone}>{st.label}</Badge>
@@ -158,7 +155,7 @@ export function StationsPanel({ snap, groups }: { snap: TomasuloSnapshot; groups
         </div>
       ))}
       <div style={{ padding: '8px 14px', borderTop: '1px solid var(--border)', fontSize: 11.5 }} className="faint">
-        A = immediate / offset at issue, effective address after the address stage, branch target for branches. Amber tags (Qj/Qk) are pending producers.
+        A = effective address for loads/stores (computed at issue, in program order, then checked for clashes), branch target for branches. Vk holds the immediate for ADDI/SUBI. Amber tags (Qj/Qk) are pending producers.
       </div>
     </div>
   );
@@ -169,43 +166,41 @@ export function PipelineStages({ snap }: { snap: Extract<Snapshot, { mode: 'pipe
   const select = useSim((s) => s.select);
   const { selected } = useSimView();
   const stages: PipeStage[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
-  const desc: Record<PipeStage, string> = { IF: 'Fetch', ID: 'Decode / hazards', EX: 'Execute', MEM: 'Data cache', WB: 'Write back' };
+  const desc: Record<PipeStage, string> = { IF: 'Fetch', ID: 'Decode / hazards', EX: 'Pipelined units', MEM: 'Data cache', WB: 'Write back' };
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8, padding: 12 }}>
       {stages.map((st, k) => {
-        const s = snap.stages[st];
+        const slots = snap.stages[st];
         return (
-          <div key={st} style={{ position: 'relative' }}>
-            <div
-              onClick={() => s && select(s.instId)}
-              style={{
-                border: `1px solid ${s ? (s.stalled ? 'var(--amber)' : selected?.id === s.instId ? 'var(--accent)' : 'var(--border-strong)') : 'var(--border)'}`,
-                background: s ? (s.stalled ? 'var(--amber-soft)' : 'var(--surface-2)') : 'transparent',
-                borderRadius: 10,
-                padding: '10px 10px',
-                minHeight: 96,
-                cursor: s ? 'pointer' : 'default',
-              }}
-            >
-              <div className="row">
-                <span className={`ph-${st}`} style={{ width: 8, height: 8, borderRadius: 2 }} />
-                <b>{st}</b>
-                <span className="faint" style={{ fontSize: 11.5 }}>{desc[st]}</span>
-              </div>
-              {s ? (
-                <>
-                  <div className="mono" style={{ marginTop: 8, fontSize: 12.5 }}>#{s.instId} {s.text}</div>
-                  <div className="faint" style={{ fontSize: 11.5, marginTop: 3 }}>
-                    since cycle {s.enteredCycle}
-                    {s.doneCycle > snap.cycle ? ` · done in ${s.doneCycle}` : ''}
-                  </div>
-                  {s.note && <div style={{ fontSize: 11.5, marginTop: 4, color: s.stalled ? 'var(--amber)' : 'var(--text-2)' }}>{s.note}</div>}
-                </>
-              ) : (
-                <div className="faint" style={{ marginTop: 10, fontSize: 12 }}>bubble</div>
-              )}
+          <div key={st} style={{ position: 'relative', border: '1px solid var(--border)', borderRadius: 10, padding: 8, minHeight: 96 }}>
+            <div className="row">
+              <span className={`ph-${st}`} style={{ width: 8, height: 8, borderRadius: 2 }} />
+              <b>{st}</b>
+              <span className="faint" style={{ fontSize: 11.5 }}>{desc[st]}</span>
             </div>
-            {k < 4 && <ArrowRight size={14} className="faint hide-sm" style={{ position: 'absolute', right: -11, top: 40 }} />}
+            {slots.length === 0 && <div className="faint" style={{ marginTop: 10, fontSize: 12 }}>empty</div>}
+            {slots.map((s) => (
+              <div
+                key={s.instId}
+                onClick={() => select(s.instId)}
+                style={{
+                  marginTop: 6,
+                  border: `1px solid ${s.stalled ? 'var(--amber)' : selected?.id === s.instId ? 'var(--accent)' : 'var(--border-strong)'}`,
+                  background: s.stalled ? 'var(--amber-soft)' : 'var(--surface-2)',
+                  borderRadius: 8,
+                  padding: '6px 8px',
+                  cursor: 'pointer',
+                }}
+              >
+                <div className="mono" style={{ fontSize: 12 }}>#{s.instId} {s.text}</div>
+                <div className="faint" style={{ fontSize: 11 }}>
+                  {s.unit ? `${s.unit} unit` : ''}
+                  {s.remaining > 0 ? `${s.unit ? ' · ' : ''}${s.remaining} more cycle${s.remaining > 1 ? 's' : ''}` : ''}
+                </div>
+                {s.note && <div style={{ fontSize: 11, marginTop: 2, color: 'var(--amber)' }}>stall: {s.note}</div>}
+              </div>
+            ))}
+            {k < 4 && <ArrowRight size={14} className="faint hide-sm" style={{ position: 'absolute', right: -11, top: 14 }} />}
           </div>
         );
       })}
@@ -277,15 +272,20 @@ export function QueuePanel({ snap }: { snap: TomasuloSnapshot }) {
             <tbody>
               {snap.queue.map((q, k) => (
                 <tr key={q.fetchId}>
-                  <td style={{ width: 54 }}>{k === 0 ? <Badge tone={q.stallCycles ? 'amber' : 'accent'}>{q.stallCycles ? 'stalled' : 'next'}</Badge> : <span className="faint mono">{k}</span>}</td>
+                  <td style={{ width: 54 }}>{k === 0 ? <Badge tone={q.stalls.length ? 'amber' : 'accent'}>{q.stalls.length ? 'stalled' : 'next'}</Badge> : <span className="faint mono">{k}</span>}</td>
                   <td className="mono faint" style={{ width: 30 }}>{q.pc}</td>
                   <td className="mono">{q.text}</td>
                   <td className="num">
                     {q.predictedTaken !== null && <Badge tone="purple">pred {q.predictedTaken ? 'T' : 'NT'}</Badge>}
-                    {q.stallCycles > 0 && <span className="faint" style={{ fontSize: 11.5, marginLeft: 6 }}>{q.stallCycles}c</span>}
+                    {q.stalls.length > 0 && <span className="faint" style={{ fontSize: 11.5, marginLeft: 6 }}>{q.stalls.length}c</span>}
                   </td>
                 </tr>
               ))}
+              {snap.queue[0]?.stalls.at(-1)?.cycle === snap.cycle && (
+                <tr>
+                  <td colSpan={4} style={{ fontSize: 11.5, color: 'var(--amber)' }}>Why the head cannot issue: {snap.queue[0].stalls.at(-1)!.reason}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -315,7 +315,7 @@ export function CdbPanel({ snap }: { snap: TomasuloSnapshot }) {
     <Panel
       title="Common Data Bus"
       icon={<Bus size={15} />}
-      sub={`${sim?.config.cdbCount ?? 1} bus · ${sim?.config.cdbPolicy === 'first-completed' ? 'first-completed' : 'oldest-first'} arbitration`}
+      sub="1 bus · the oldest ready instruction publishes first"
     >
       {cdb && cdb.published.length ? (
         <div className="stack" style={{ gap: 8 }}>
@@ -372,57 +372,60 @@ export function CdbPanel({ snap }: { snap: TomasuloSnapshot }) {
 /* ------------------------------------------------------------ predictor */
 export function PredictorPanel({ snap }: { snap: Snapshot }) {
   const program = useSim((s) => s.sim?.program);
-  const entries = Object.values(snap.predictor.entries).sort((a, b) => a.pc - b.pc);
+  const p = snap.predictor;
   const branches = program?.instructions.filter((i) => i.cls === 'branch') ?? [];
   return (
-    <Panel title="2-bit branch predictor" icon={<GitBranch size={15} />} sub={`initial state ${PREDICTOR_STATE_SHORT[snap.predictor.initial]}`} flush>
+    <Panel title="2-bit branch predictor" icon={<GitBranch size={15} />} sub={`one counter, starts at ${bits(p.initial)}`}>
       {branches.length === 0 ? (
         <Empty title="No branches in this program" />
       ) : (
-        <div className="table-wrap">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>PC</th>
-                <th>Branch</th>
-                <th>Counter</th>
-                <th>Predicts</th>
-                <th>Last outcome</th>
-                <th>Last transition</th>
-                <th className="num">Resolved</th>
-                <th className="num">Mispred.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {branches.map((b) => {
-                const e = entries.find((x) => x.pc === b.pc);
-                const counter = e?.counter ?? snap.predictor.initial;
-                return (
-                  <tr key={b.pc}>
-                    <td className="mono faint">{b.pc}</td>
-                    <td className="mono">{b.text}</td>
-                    <td>
-                      <div className="row" style={{ gap: 3 }} title={PREDICTOR_STATE_NAMES[counter]}>
-                        {[0, 1, 2, 3].map((k) => (
-                          <span key={k} style={{ width: 16, height: 8, borderRadius: 3, background: k === counter ? (k >= 2 ? 'var(--green)' : 'var(--amber)') : 'var(--surface-3)' }} />
-                        ))}
-                        <span className="mono" style={{ marginLeft: 6, fontSize: 12 }}>
-                          {PREDICTOR_STATE_SHORT[counter]} ({counter.toString(2).padStart(2, '0')})
-                        </span>
-                      </div>
-                    </td>
-                    <td>{counter >= 2 ? <Badge tone="green">Taken</Badge> : <Badge>Not taken</Badge>}</td>
-                    <td>{e?.lastOutcome === null || !e ? <span className="dash">—</span> : e.lastOutcome ? 'Taken' : 'Not taken'}</td>
-                    <td className="mono">{e?.lastTransition ? `${PREDICTOR_STATE_SHORT[e.lastTransition.from]} → ${PREDICTOR_STATE_SHORT[e.lastTransition.to]} (c${e.lastTransition.cycle})` : <span className="dash">—</span>}</td>
-                    <td className="num mono">{e?.predictions ?? 0}</td>
-                    <td className="num mono" style={{ color: e?.mispredictions ? 'var(--red)' : undefined }}>{e?.mispredictions ?? 0}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="row" style={{ gap: 6 }} title={PREDICTOR_STATE_NAMES[p.counter]}>
+            {[0, 1, 2, 3].map((k) => (
+              <div key={k} style={{ flex: 1, textAlign: 'center', borderRadius: 8, padding: '6px 0', border: `1px solid ${k === p.counter ? (k >= 2 ? 'var(--green)' : 'var(--amber)') : 'var(--border)'}`, background: k === p.counter ? (k >= 2 ? 'var(--green-soft)' : 'var(--amber-soft)') : 'transparent' }}>
+                <div className="mono" style={{ fontWeight: 700 }}>{bits(k)}</div>
+                <div className="faint" style={{ fontSize: 10.5 }}>{PREDICTOR_STATE_NAMES[k]}</div>
+              </div>
+            ))}
+          </div>
+          <div className="row wrap" style={{ gap: 14, fontSize: 12.5 }}>
+            <span>Prediction bits: <b className="mono">{bits(p.counter)}</b></span>
+            <span>Next prediction: {p.counter >= 2 ? <Badge tone="green">Taken</Badge> : <Badge>Not taken</Badge>}</span>
+            <span>Last outcome: {p.lastOutcome === null ? <span className="dash">—</span> : p.lastOutcome ? 'Taken' : 'Not taken'}</span>
+            <span>Last update: {p.lastTransition ? <span className="mono">{bits(p.lastTransition.from)} → {bits(p.lastTransition.to)} (cycle {p.lastTransition.cycle})</span> : <span className="dash">—</span>}</span>
+            <span>Resolved: <b className="mono">{p.predictions}</b></span>
+            <span>Mispredicted: <b className="mono" style={{ color: p.mispredictions ? 'var(--red)' : undefined }}>{p.mispredictions}</b></span>
+          </div>
+          <div className="faint" style={{ fontSize: 11.5 }}>Branch{branches.length > 1 ? 'es' : ''}: {branches.map((b) => b.text).join(', ')}. Taken → counter + 1 (max 11), not taken → counter − 1 (min 00).</div>
         </div>
       )}
+    </Panel>
+  );
+}
+
+/* ------------------------------------------------------------ memory ports */
+export function MemPortsPanel({ snap }: { snap: TomasuloSnapshot }) {
+  const select = useSim((s) => s.select);
+  return (
+    <Panel title="Memory ports" icon={<Bus size={15} />} sub={`${snap.memPorts.length}/2 busy · different blocks only`}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {[0, 1].map((k) => {
+          const port = snap.memPorts[k];
+          return (
+            <div key={k} onClick={() => port && select(port.instId)} style={{ cursor: port ? 'pointer' : 'default', border: `1px solid ${port ? 'var(--teal)' : 'var(--border)'}`, background: port ? 'color-mix(in srgb, var(--teal) 10%, transparent)' : 'transparent', borderRadius: 9, padding: '8px 10px', fontSize: 12 }}>
+              <b>Port {k + 1}</b>
+              {port ? (
+                <>
+                  <div className="mono" style={{ marginTop: 4 }}>#{port.instId} {port.text}</div>
+                  <div className="faint">addr {port.address} · block {port.blocks.join(', ')} · {port.hit ? 'hit' : 'miss'} · cycles {port.start}–{port.end}</div>
+                </>
+              ) : (
+                <div className="faint" style={{ marginTop: 4 }}>free</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </Panel>
   );
 }

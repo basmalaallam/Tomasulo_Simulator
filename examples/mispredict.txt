@@ -1,11 +1,12 @@
-; Misprediction & flush
-; The branch depends on a load that misses in the cache, so wrong-path instructions issue before it resolves.
-; Initial values (set them in Configuration, or load this example from the Test programs page): F0=1, F4=2, mem[0] (word) = 7
-LW R1, 0(R0)         ; cache miss -> slow
-ADDI R2, R0, #0
-BNE R1, R2, TARGET   ; taken, predicted not taken
-ADDI R5, R0, #55     ; wrong path
-ADD.D F6, F0, F4     ; wrong path
-SUBI R7, R0, #1      ; wrong path
-TARGET:
-ADDI R6, R0, #66
+; Loop exit misprediction & flush
+; A 2-iteration loop with a store. At the exit the branch is predicted taken, so a wrong 3rd iteration (including a store to address 16) is issued.
+; Initial values (set them in Configuration, or load this example from the Test programs page): F2=10, mem[0] (double) = 1, mem[8] (double) = 2, mem[16] (double) = 100.
+ADDI R1, R0, #0
+ADDI R2, R0, #16
+LOOP:
+L.D F0, 0(R1)
+ADD.D F0, F0, F2
+S.D F0, 0(R1)
+ADDI R1, R1, #8
+BNE R1, R2, LOOP    ; exit predicted taken -> wrong path
+SUBI R3, R0, #1

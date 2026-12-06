@@ -138,7 +138,7 @@ ADD.D F8, F2, F6    ; consumer of both
     title: 'Cache hits, misses & eviction',
     category: 'Memory',
     description: '2-line cache with 16-byte blocks. Loads touch blocks 0, 0, 1, 2 and 0 again.',
-    focus: 'Compulsory misses, a hit on a block being filled, LRU eviction and a later re-miss.',
+    focus: 'Compulsory misses, a hit after the block is loaded, LRU eviction and a later re-miss.',
     code: `L.D F0, 0(R0)     ; block 0: miss
 L.D F2, 8(R0)     ; block 0: hit
 L.D F4, 16(R0)    ; block 1: miss
@@ -154,7 +154,7 @@ L.D F8, 0(R0)     ; block 0 again: miss
     title: 'Load/store address clash',
     category: 'Memory',
     description: 'Loads follow stores to the same address while the store data is still being computed.',
-    focus: 'The loads must not read the stale value 99 in memory: they wait, then receive forwarded data.',
+    focus: 'Lecture 13: a load whose address matches a store in the store buffer is not issued until that store finishes, so it reads 5, not the stale 99.',
     code: `ADDI R1, R0, #64
 DIV.D F2, F0, F4     ; slow producer of store data
 S.D F2, 0(R1)        ; store to 64
@@ -178,14 +178,14 @@ L.D F10, 8(R1)       ; same address again
     title: 'Overlapping byte ranges',
     category: 'Memory',
     description: 'Stores and loads of different widths overlap without starting at the same address.',
-    focus: 'Forwarding only from a store that fully covers the load; partial overlaps wait for the commit.',
+    focus: 'Clashes are detected on overlapping bytes, not only equal addresses: each access waits until the overlapping older one is done.',
     code: `ADDI R1, R0, #96
 ADDI R2, R0, #1000
 ADDI R3, R0, #7
 SD R2, 0(R1)      ; bytes 96..103
-LW R4, 0(R1)      ; bytes 96..99: covered -> forwarded
-SW R3, 4(R1)      ; bytes 100..103: WAW with SD
-LD R5, 0(R1)      ; bytes 96..103: partial overlap with SW -> waits
+LW R4, 0(R1)      ; bytes 96..99: overlaps the SD -> waits (RAW)
+SW R3, 4(R1)      ; bytes 100..103: overlaps the SD -> waits (WAW)
+LD R5, 0(R1)      ; bytes 96..103: overlaps the SW -> waits
 LW R6, 4(R1)      ; bytes 100..103 = 7
 `,
     expect: {
@@ -197,8 +197,8 @@ LW R6, 4(R1)      ; bytes 100..103 = 7
     id: 'taken',
     title: 'Branch taken (predicted taken)',
     category: 'Branches',
-    description: 'BNE is taken and the predictor starts in Weakly Taken, so the prediction is correct.',
-    focus: 'Correct prediction: the predicted path is kept and no instruction is flushed.',
+    description: 'BNE is taken. The prediction bits start at 11 (Strongly Taken), so the prediction is correct.',
+    focus: 'Correct prediction: the predicted path is kept and nothing is flushed. Bits 11 stay 11.',
     code: `ADDI R1, R0, #1
 ADDI R2, R0, #2
 BNE R1, R2, SKIP    ; taken
@@ -206,15 +206,14 @@ ADDI R3, R0, #99    ; skipped
 SKIP:
 ADDI R4, R0, #4
 `,
-    overrides: { predictorInitial: 2 },
     expect: { R: { 1: 1, 2: 2, 3: 0, 4: 4 } },
   },
   {
     id: 'not-taken',
-    title: 'Branch not taken',
+    title: 'Branch not taken (mispredicted)',
     category: 'Branches',
-    description: 'BNE compares equal registers and falls through; the default predictor (Weakly Not Taken) is right.',
-    focus: 'Correct not-taken prediction.',
+    description: 'BNE compares equal registers and falls through, but the bits start at 11 so it is predicted taken.',
+    focus: 'Misprediction: the instruction fetched at the target is flushed, the correct path is fetched. Bits 11 -> 10.',
     code: `ADDI R1, R0, #5
 ADDI R2, R0, #5
 BNE R1, R2, SKIP    ; not taken
@@ -226,22 +225,31 @@ ADDI R4, R0, #4
   },
   {
     id: 'mispredict',
-    title: 'Misprediction & flush',
+    title: 'Loop exit misprediction & flush',
     category: 'Branches',
-    description: 'The branch depends on a load that misses in the cache, so wrong-path instructions issue before it resolves.',
-    focus: 'Wrong-path instructions are issued, never executed, then flushed; register status is restored.',
-    code: `LW R1, 0(R0)         ; cache miss -> slow
-ADDI R2, R0, #0
-BNE R1, R2, TARGET   ; taken, predicted not taken
-ADDI R5, R0, #55     ; wrong path
-ADD.D F6, F0, F4     ; wrong path
-SUBI R7, R0, #1      ; wrong path
-TARGET:
-ADDI R6, R0, #66
+    description: 'A 2-iteration loop with a store. At the exit the branch is predicted taken, so a wrong 3rd iteration (including a store to address 16) is issued.',
+    focus: 'Wrong-path instructions are issued but never execute, then flushed: memory[16] keeps 100 and the register status is restored.',
+    code: `ADDI R1, R0, #0
+ADDI R2, R0, #16
+LOOP:
+L.D F0, 0(R1)
+ADD.D F0, F0, F2
+S.D F0, 0(R1)
+ADDI R1, R1, #8
+BNE R1, R2, LOOP    ; exit predicted taken -> wrong path
+SUBI R3, R0, #1
 `,
-    registers: { F: { 0: 1, 4: 2 } },
-    memory: [{ address: 0, kind: 'word', value: 7 }],
-    expect: { R: { 1: 7, 5: 0, 6: 66, 7: 0 }, F: { 6: 0 } },
+    registers: { F: { 2: 10 } },
+    memory: [dbl(0, 1), dbl(8, 2), dbl(16, 100)],
+    expect: {
+      R: { 1: 16, 3: -1 },
+      F: { 0: 12 },
+      memory: [
+        { address: 0, kind: 'double', value: 11 },
+        { address: 8, kind: 'double', value: 12 },
+        { address: 16, kind: 'double', value: 100 },
+      ],
+    },
   },
   {
     id: 'loop',
@@ -263,14 +271,14 @@ S.D F0, 64(R0)
   },
   {
     id: 'countdown',
-    title: 'Countdown loop (SUBI)',
+    title: 'Countdown loop (SUBI + BNEZ)',
     category: 'Loops',
     description: 'A counter decremented with SUBI controls the loop.',
-    focus: 'SUBI + BNE against R0; loop-carried dependency on F2.',
+    focus: 'SUBI + BNEZ; loop-carried dependency on F2.',
     code: `ADDI R1, R0, #4
 LOOP: ADD.D F2, F2, F4
 SUBI R1, R1, #1
-BNE R1, R0, LOOP
+BNEZ R1, LOOP
 `,
     registers: { F: { 4: 2.5 } },
     expect: { R: { 1: 0 }, F: { 2: 10 } },
@@ -294,36 +302,91 @@ ADD.D F10, F0, F4   ; stuck behind it (in-order issue)
     id: 'mixed',
     title: 'Mixed integer & floating point',
     category: 'Basics',
-    description: 'Single-precision FP, 32/64-bit integer loads/stores and integer arithmetic together.',
+    description: 'Double-precision FP, 32/64-bit integer loads/stores and integer arithmetic together.',
     focus: 'Separate R and F register files and every load/store width.',
     code: `ADDI R1, R0, #0
-L.S F1, 0(R1)
-L.S F2, 4(R1)
-MUL.S F3, F1, F2
-ADD.S F4, F3, F1
-S.S F4, 8(R1)
-LW R3, 12(R1)
+L.D F1, 0(R1)
+L.D F2, 8(R1)
+MUL.D F3, F1, F2
+ADD.D F4, F3, F1
+S.D F4, 16(R1)
+LW R3, 24(R1)
 ADDI R4, R3, #100
-SW R4, 16(R1)
-LD R5, 24(R1)
+SW R4, 28(R1)
+LD R5, 32(R1)
 SUBI R6, R5, #1
-SD R6, 32(R1)
+SD R6, 40(R1)
 `,
     memory: [
-      { address: 0, kind: 'single', value: 1.5 },
-      { address: 4, kind: 'single', value: 4 },
-      { address: 12, kind: 'word', value: -20 },
-      { address: 24, kind: 'dword', value: 123456789012 },
+      dbl(0, 1.5),
+      dbl(8, 4),
+      { address: 24, kind: 'word', value: -20 },
+      { address: 32, kind: 'dword', value: 123456789012 },
     ],
     expect: {
       R: { 3: -20, 4: 80, 5: 123456789012, 6: 123456789011 },
       F: { 1: 1.5, 2: 4, 3: 6, 4: 7.5 },
       memory: [
-        { address: 8, kind: 'single', value: 7.5 },
-        { address: 16, kind: 'word', value: 80 },
-        { address: 32, kind: 'dword', value: 123456789011 },
+        { address: 16, kind: 'double', value: 7.5 },
+        { address: 28, kind: 'word', value: 80 },
+        { address: 40, kind: 'dword', value: 123456789011 },
       ],
     },
+  },
+  {
+    id: 'fp-pipelined',
+    title: 'Independent FP divides (pipelined)',
+    category: 'Resources',
+    description: 'Two independent DIV.D (40 cycles each). In the regular pipeline the divider is pipelined, so the second enters one cycle after the first.',
+    focus: 'Pipelined FP units: both divisions are in flight at the same time (D1..D40 overlap).',
+    code: `DIV.D F0, F2, F4
+DIV.D F6, F2, F4
+ADD.D F8, F2, F4
+ADD.D F10, F2, F4
+`,
+    registers: { F: { 2: 20, 4: 2 } },
+    expect: { F: { 0: 10, 6: 10, 8: 22, 10: 22 } },
+  },
+  {
+    id: 'mem-ports',
+    title: 'Two memory ports',
+    category: 'Memory',
+    description: 'Three loads to three different cache blocks (16-byte blocks). Only two memory operations can run at the same time.',
+    focus: 'The third load waits for a free memory port, then all three complete.',
+    code: `L.D F0, 0(R0)    ; block 0
+L.D F2, 16(R0)   ; block 1
+L.D F4, 32(R0)   ; block 2 -> waits for a port
+`,
+    memory: [dbl(0, 1), dbl(16, 2), dbl(32, 3)],
+    expect: { F: { 0: 1, 2: 2, 4: 3 } },
+  },
+  {
+    id: 'same-block',
+    title: 'Same cache block',
+    category: 'Memory',
+    description: 'Two loads in the same 16-byte block (addresses 0 and 8). Two simultaneous accesses must use different blocks.',
+    focus: 'The second load waits until the first finishes, then hits on the block the first one brought in.',
+    code: `L.D F0, 0(R0)    ; block 0: miss
+L.D F2, 8(R0)    ; block 0 too: waits, then hit
+`,
+    memory: [dbl(0, 1.25), dbl(8, 2.5)],
+    expect: { F: { 0: 1.25, 2: 2.5 } },
+  },
+  {
+    id: 'lecture13',
+    title: 'Lecture 13 loop (SUBI / BNEZ)',
+    category: 'Loops',
+    description: 'The loop from Lecture 13: multiply 10 doubles (addresses 80 down to 8) by F2 = 1.33.',
+    focus: 'BNEZ loop control with SUBI, memory ordering of the load and store of each iteration.',
+    code: `LOOP:
+L.D F0, 0(R1)
+MUL.D F4, F0, F2
+S.D F4, 0(R1)
+SUBI R1, R1, #8
+BNEZ R1, LOOP
+`,
+    registers: { R: { 1: 80 }, F: { 2: 1.33 } },
+    expect: { R: { 1: 0 } },
   },
 ];
 

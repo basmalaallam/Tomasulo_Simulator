@@ -169,7 +169,7 @@ export function MemoryPage() {
               <Search size={14} className="faint" />
               <input className="input mono" style={{ width: 110, height: 28 }} type="number" min={0} step={16} value={start} onChange={(e) => setStart(Math.max(0, Math.min(memory.length - rowBytes, Number(e.target.value) || 0)))} aria-label="Start address" />
               <div className="seg">
-                {(['bytes', 'word', 'dword', 'single', 'double'] as ViewKind[]).map((v) => (
+                {(['bytes', 'word', 'dword', 'double'] as ViewKind[]).map((v) => (
                   <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v}</button>
                 ))}
               </div>
