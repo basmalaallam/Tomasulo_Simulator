@@ -1,0 +1,8 @@
+; Branch not taken
+; BNE compares equal registers and falls through; the default predictor (Weakly Not Taken) is right.
+ADDI R1, R0, #5
+ADDI R2, R0, #5
+BNE R1, R2, SKIP    ; not taken
+ADDI R3, R0, #3
+SKIP:
+ADDI R4, R0, #4

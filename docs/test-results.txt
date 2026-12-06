@@ -1,0 +1,90 @@
+
+ RUN  v5.1.2 C:/Users/kyril/OneDrive/Desktop/CSEN702_Tomasulo_Simulator
+
+ ✓ tests/parser.test.ts > assembly parser > parses the official project example with its label 3ms
+ ✓ tests/parser.test.ts > assembly parser > supports labels on the same line, comments, lower case and optional # 0ms
+ ✓ tests/parser.test.ts > assembly parser > parses memory operands with negative and missing offsets 0ms
+ ✓ tests/parser.test.ts > assembly parser > distinguishes integer and floating-point registers 0ms
+ ✓ tests/parser.test.ts > assembly parser > reports errors with line numbers 0ms
+ ✓ tests/parser.test.ts > assembly parser > rejects duplicate labels and empty programs 0ms
+ ✓ tests/parser.test.ts > assembly parser > warns about writes to R0 and maps DADDUI to ADDI 0ms
+ ✓ tests/parser.test.ts > assembly parser > allows a label at the end of the program (branch to exit) 0ms
+ ✓ tests/parser.test.ts > assembly parser > parses every built-in example 1ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > stores values little-endian, one byte per address 1ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > round-trips every access kind 0ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > rejects out-of-range accesses 1ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > detects overlapping and containing byte ranges 0ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > forwards the right bytes between different widths 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > computes block numbers 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > starts empty, misses then hits within the same block 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > a hit on a block still being filled waits for the fill 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > evicts the least recently used block 1ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > an unaligned access spanning two blocks checks both 1ms
+ ✓ tests/memory-cache.test.ts > 2-bit branch predictor > saturates and needs two mispredictions to flip from a strong state 0ms
+ ✓ tests/memory-cache.test.ts > 2-bit branch predictor > keeps an independent counter per static branch 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > RAW chain: issue / execute / write cycles are exact 4ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > records the producing tag of a waiting operand (renaming) 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > functional unit latencies come from the configuration 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > CDB arbitration: oldest first, losers retry next cycle 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > CDB with two buses publishes both results in the same cycle 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > "first-completed" CDB policy is selectable 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > structural hazard: issue stalls while all stations are busy 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > a station freed by write-result becomes available in the next cycle 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > WAW: the younger writer owns the register, the older result is not written 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > WAR: the older reader keeps its copied operand 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > R0 stays zero 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo timing (documented cycle rules) > register file initial values are used 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo memory ordering and address clashes > store-to-load forwarding to the same address 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo memory ordering and address clashes > partial overlap waits for the store to commit instead of forwarding 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo memory ordering and address clashes > a younger store does not overwrite memory before an older load reads it (WAR) 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo memory ordering and address clashes > a load waits while an older store address is unknown 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo memory ordering and address clashes > memory accesses out of range halt with a clear error 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo branches > misprediction flushes wrong-path instructions without side effects 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo branches > younger instructions wait for an unresolved branch before executing 0ms
+ ✓ tests/tomasulo.test.ts > Tomasulo branches > official loop: 4 iterations, 2 mispredictions with a WNT predictor 1ms
+ ✓ tests/tomasulo.test.ts > Tomasulo branches > infinite loops stop at the safety limit 2ms
+ ✓ tests/tomasulo.test.ts > snapshots > snapshots are independent copies of the state 0ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > forwards ALU results to the next instruction 3ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > without forwarding the consumer waits until after WB 0ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > load-use hazard waits for the cache miss 1ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > a long FP operation blocks the single EX unit (structural hazard) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > mispredicted branches flush IF/ID only 1ms
+ ✓ tests/pipeline-and-examples.test.ts > regular in-order pipeline > Tomasulo is faster than the in-order pipeline on independent long operations 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > official (tomasulo) 3ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > official (pipeline) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > basic (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > basic (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > raw (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > raw (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > war (tomasulo) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > war (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > waw (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > waw (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > cdb (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > cdb (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > cache (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > cache (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > clash (tomasulo) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > clash (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > overlap (tomasulo) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > overlap (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > taken (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > taken (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > not-taken (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > not-taken (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > mispredict (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > mispredict (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > loop (tomasulo) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > loop (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > countdown (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > countdown (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > rs-full (tomasulo) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > rs-full (pipeline) 0ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > mixed (tomasulo) 1ms
+ ✓ tests/pipeline-and-examples.test.ts > built-in example programs produce the expected architectural state > mixed (pipeline) 1ms
+
+ Test Files  4 passed (4)
+      Tests  81 passed (81)
+   Start at  10:49:41
+   Duration  235ms (import 34%, transform 29%, tests 27%, worker 9%)
+

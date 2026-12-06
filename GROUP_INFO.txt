@@ -1,0 +1,12 @@
+CSEN 702 - Microprocessors - Winter 2026
+Project: Tomasulo Algorithm Simulator
+Team: TeamXX            <-- replace XX with the team number
+
+#  | Full name                      | GUC ID        | Tutorial
+---+--------------------------------+---------------+----------
+1  | <Name>                         | <ID>          | <T-xx>
+2  | <Name>                         | <ID>          | <T-xx>
+3  | <Name>                         | <ID>          | <T-xx>
+4  | <Name>                         | <ID>          | <T-xx>
+5  | <Name>                         | <ID>          | <T-xx>
+6  | <Name>                         | <ID>          | <T-xx>

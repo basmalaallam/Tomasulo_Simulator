@@ -1,0 +1,15 @@
+; Mixed integer & floating point
+; Single-precision FP, 32/64-bit integer loads/stores and integer arithmetic together.
+; Initial values (set them in Configuration, or load this example from the Test programs page): mem[0] (single) = 1.5, mem[4] (single) = 4, mem[12] (word) = -20, mem[24] (dword) = 123456789012
+ADDI R1, R0, #0
+L.S F1, 0(R1)
+L.S F2, 4(R1)
+MUL.S F3, F1, F2
+ADD.S F4, F3, F1
+S.S F4, 8(R1)
+LW R3, 12(R1)
+ADDI R4, R3, #100
+SW R4, 16(R1)
+LD R5, 24(R1)
+SUBI R6, R5, #1
+SD R6, 32(R1)

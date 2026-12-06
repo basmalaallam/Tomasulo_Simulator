@@ -1,0 +1,10 @@
+; Overlapping byte ranges
+; Stores and loads of different widths overlap without starting at the same address.
+ADDI R1, R0, #96
+ADDI R2, R0, #1000
+ADDI R3, R0, #7
+SD R2, 0(R1)      ; bytes 96..103
+LW R4, 0(R1)      ; bytes 96..99: covered -> forwarded
+SW R3, 4(R1)      ; bytes 100..103: WAW with SD
+LD R5, 0(R1)      ; bytes 96..103: partial overlap with SW -> waits
+LW R6, 4(R1)      ; bytes 100..103 = 7

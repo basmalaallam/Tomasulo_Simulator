@@ -1,0 +1,11 @@
+; Misprediction & flush
+; The branch depends on a load that misses in the cache, so wrong-path instructions issue before it resolves.
+; Initial values (set them in Configuration, or load this example from the Test programs page): F0=1, F4=2, mem[0] (word) = 7
+LW R1, 0(R0)         ; cache miss -> slow
+ADDI R2, R0, #0
+BNE R1, R2, TARGET   ; taken, predicted not taken
+ADDI R5, R0, #55     ; wrong path
+ADD.D F6, F0, F4     ; wrong path
+SUBI R7, R0, #1      ; wrong path
+TARGET:
+ADDI R6, R0, #66

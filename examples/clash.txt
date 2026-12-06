@@ -1,0 +1,10 @@
+; Load/store address clash
+; Loads follow stores to the same address while the store data is still being computed.
+; Initial values (set them in Configuration, or load this example from the Test programs page): F0=10, F4=2, mem[64] (double) = 99, mem[72] (double) = 99
+ADDI R1, R0, #64
+DIV.D F2, F0, F4     ; slow producer of store data
+S.D F2, 0(R1)        ; store to 64
+L.D F6, 0(R1)        ; same address: must see 5, not 99
+ADD.D F8, F6, F4
+S.D F8, 8(R1)        ; store to 72
+L.D F10, 8(R1)       ; same address again

@@ -1,0 +1,8 @@
+; Branch taken (predicted taken)
+; BNE is taken and the predictor starts in Weakly Taken, so the prediction is correct.
+ADDI R1, R0, #1
+ADDI R2, R0, #2
+BNE R1, R2, SKIP    ; taken
+ADDI R3, R0, #99    ; skipped
+SKIP:
+ADDI R4, R0, #4
