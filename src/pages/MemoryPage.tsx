@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Database, HardDrive, History, Search, Target } from 'lucide-react';
 import { useSimView } from '../hooks/useSimView';
 import { useSim } from '../store/simStore';
-import { createMemory, readValue } from '../engine/memory/memory';
+import { createMemory, loadValue } from '../engine/memory/memory';
 import { createCache } from '../engine/cache/cache';
 import { fmtNum, hex } from '../engine/common';
 import { MEM_WIDTH } from '../engine/isa';
@@ -131,7 +131,7 @@ export function MemoryPage() {
                       <tr key={`${r.address}:${r.kind}`} className="clickable" onClick={() => setStart(Math.floor(r.address / 16) * 16)}>
                         <td className="mono">{r.address} <span className="faint">({hex(r.address)})</span></td>
                         <td className="faint">{r.kind}</td>
-                        <td className="num mono">{r.address + MEM_WIDTH[r.kind] <= memory.length ? fmtNum(readValue(memory, r.address, r.kind)) : '—'}</td>
+                        <td className="num mono">{r.address + MEM_WIDTH[r.kind] <= memory.length ? fmtNum(loadValue(memory, r.address, r.kind)) : '—'}</td>
                         <td className="mono faint">{Math.floor(r.address / cache.blockSize)}</td>
                         <td className="faint" style={{ fontSize: 12 }}>{r.last}</td>
                       </tr>
@@ -203,7 +203,7 @@ export function MemoryPage() {
                           if (prev && prev.memory[a + b] !== memory[a + b]) changed = true;
                           if (touched.has(a + b)) isTouched = true;
                         }
-                        const val = view === 'bytes' ? memory[a].toString(16).padStart(2, '0').toUpperCase() : fmtNum(readValue(memory, a, view));
+                        const val = view === 'bytes' ? memory[a].toString(16).padStart(2, '0').toUpperCase() : fmtNum(loadValue(memory, a, view));
                         return (
                           <td key={k} className={`num ${changed ? 'flash' : ''}`} style={{ color: isTouched ? 'var(--text)' : 'var(--text-3)', background: changed ? 'var(--green-soft)' : isTouched ? 'var(--accent-soft)' : undefined }}>
                             {val}

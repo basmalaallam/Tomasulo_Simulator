@@ -13,11 +13,16 @@ export function run(source: string, config: SimConfig = cfg(), mode: SimMode = '
   return simulateSource(mode, source, config);
 }
 
+/** Integer register as a number (exact for the small values used in most tests). */
 export function R(sim: Simulator, i: number): number {
-  return sim.snapshot().regs.R[i].value;
+  return Number(sim.snapshot().regs.R[i].value);
+}
+/** Integer register exactly, as a 64-bit BigInt. */
+export function Rbig(sim: Simulator, i: number): bigint {
+  return sim.snapshot().regs.R[i].value as bigint;
 }
 export function F(sim: Simulator, i: number): number {
-  return sim.snapshot().regs.F[i].value;
+  return Number(sim.snapshot().regs.F[i].value);
 }
 export function mem(sim: Simulator, address: number, kind: 'word' | 'dword' | 'double'): number {
   return readValue(sim.snapshot().memory, address, kind);

@@ -185,8 +185,17 @@ Because issue is in order, everything behind a stalled instruction waits too. Th
 
 ## 12. Branch prediction
 
-* There is **one 2-bit saturating counter**, because the clarifications say the code has a single branch, so no table is needed. It starts at **11** (strongly taken). This is the default, it is restored by Reset, and it is the same in both architectures.
-* It predicts taken when the counter is 10 or 11. When a branch resolves, the counter moves one step toward the real outcome, **once per branch**.
+* There is **one 2-bit predictor**, because the clarifications say the code has a single branch, so no table is needed. It starts at **11** (strongly taken). This is the default, it is restored by Reset, and it is the same in both architectures.
+* It predicts taken in states 11 and 10. When a branch resolves, the state changes **once per branch**, following the state diagram of Lectures 1–3 (slide 78):
+
+  | State | Taken | Not taken |
+  |---|---|---|
+  | 11 | 11 | 10 |
+  | 10 | 11 | 00 |
+  | 01 | 11 | 00 |
+  | 00 | 01 | 00 |
+
+  A second miss in a row moves straight to the strong state of the other side (10 → 00, 01 → 11). This is the lecture's diagram, not a plain up/down counter.
 * **No speculation:** instructions after an unresolved branch are issued (they take stations and rename registers) but may **not execute**.
   * When the branch issues, a copy of the register status is saved. CDB broadcasts keep this copy up to date.
   * On a misprediction, every younger instruction is flushed, the queue is cleared, the register status is restored from the copy, and fetch restarts at the correct address. Issue is skipped in that cycle.
@@ -233,9 +242,9 @@ The engine is tested without the GUI (Vitest):
 | Suite | Tests | Covers |
 |---|---|---|
 | `parser.test.ts` | 13 | official example, labels, comments, `#`, negative/hex offsets, register checks, line-numbered errors, BNEZ/BEQZ, `.S` rejected, all 16 required instructions |
-| `memory-cache.test.ts` | 15 | byte layout, every width, range errors, overlap, random memory (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, 2-bit counter |
+| `memory-cache.test.ts` | 16 | byte layout, every width, range errors, overlap, random memory (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, every arrow of the lecture 2-bit predictor diagram |
 | `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
-| `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), integer limits (LD/SD, ADDI, parser, configuration) |
+| `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), exact 64-bit integers (LD/SD, ADDI/SUBI, wrap-around, LW/SW), input limits (parser, configuration) |
 
 Compliance tests:
 
@@ -271,7 +280,7 @@ At the end of each run:
 
 ## 16. Results
 
-Test run: **171 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
+Test run: **172 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
 Cycles for every built-in program with the default configuration, measured by the simulator:
 
@@ -317,16 +326,16 @@ Cycles for every built-in program with the default configuration, measured by th
 | Fetch | The queue refills along the predicted path every cycle; the branch target is known at fetch |
 | Pipeline store data | The producer of a store's data is fixed in ID (program order). A younger instruction that overwrites the register later cannot change what the store writes (WAR). |
 | Pipeline WB conflicts | Only one register write per cycle; the younger instruction waits in MEM (shown as a stall) |
-| Integers | R registers are JavaScript numbers, exact for ±(2⁵³ − 1). Anything outside that range is **rejected with an error, never rounded**: immediates/offsets in the parser, initial registers and memory in Configuration, an LD of a larger 64-bit value, and ADDI/SUBI results. LW sign-extends 32 bits. |
+| Integers | R registers are **exact 64-bit two's-complement integers** (JavaScript BigInt), as in MIPS64 (Lectures 1–3, slide 25). LD/SD copy all 64 bits exactly; LW sign-extends 32 bits to 64; SW stores the low 32 bits; ADDI/SUBI wrap around at 64 bits like the hardware. Values typed by the user (immediates, offsets, initial registers and memory in Configuration) must be within ±(2⁵³ − 1) and are rejected with an error otherwise, never rounded. |
 | Safety | The run stops after a cycle limit (default 5000) with a message |
 
 ## 18. Limitations
 
 * No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.
 * The cache stores tags only and reads data from memory, which gives the same result under write-through. Write-back is not offered.
-* Integers are not full 64-bit: values outside ±(2⁵³ − 1) stop the simulation with an error (they are never rounded silently). The requirements ask for LD/SD but do not specify exact 64-bit arithmetic.
+* Integer registers are full 64-bit, but values the user *types* (immediates, offsets, Configuration values) are limited to ±(2⁵³ − 1); larger values are rejected. A larger value can still be placed in memory as two 32-bit words and loaded with LD. ADDI/SUBI overflow wraps around instead of raising an exception.
 * The GUI keeps a snapshot of every cycle in memory. This is fine for course-sized programs and the 5000-cycle limit.
 
 ## 19. Conclusion
 
-The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 171 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 172 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.

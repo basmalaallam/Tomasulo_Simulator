@@ -137,21 +137,29 @@ describe('2-bit branch predictor (one counter)', () => {
     expect(predict(p)).toBe(true);
   });
 
-  it('saturates and needs two mispredictions to flip from a strong state', () => {
+  it('follows every arrow of the lecture state diagram (Lectures 1-3, slide 78)', () => {
+    const next = (from: number, taken: boolean) => {
+      const p = createPredictor(from);
+      return updatePredictor(p, taken, false, 1).to;
+    };
+    // [state, taken -> , not taken -> ]
+    for (const [s, t, nt] of [[3, 3, 2], [2, 3, 0], [1, 3, 0], [0, 1, 0]]) {
+      expect(next(s, true), `${bits(s)} taken`).toBe(t);
+      expect(next(s, false), `${bits(s)} not taken`).toBe(nt);
+    }
+  });
+
+  it('a prediction must miss twice before it changes', () => {
     const p = createPredictor(3);
-    expect(updatePredictor(p, false, true, 1)).toEqual({ from: 3, to: 2 });
-    expect(predict(p)).toBe(true); // 10 still predicts taken
-    updatePredictor(p, false, true, 2);
-    expect(predict(p)).toBe(false); // 01
-    updatePredictor(p, false, false, 3);
-    updatePredictor(p, false, false, 4);
-    expect(p.counter).toBe(0); // stays at 00
-    updatePredictor(p, true, true, 5);
-    updatePredictor(p, true, true, 6);
-    updatePredictor(p, true, false, 7);
-    updatePredictor(p, true, false, 8);
-    expect(p.counter).toBe(3); // stays at 11
-    expect(p.predictions).toBe(8);
+    updatePredictor(p, false, true, 1); // 11 -> 10, still predicts taken
+    expect(predict(p)).toBe(true);
+    updatePredictor(p, false, true, 2); // 10 -> 00
+    expect([p.counter, predict(p)]).toEqual([0, false]);
+    updatePredictor(p, true, true, 3); // 00 -> 01, still predicts not taken
+    expect(predict(p)).toBe(false);
+    updatePredictor(p, true, true, 4); // 01 -> 11
+    expect([p.counter, predict(p)]).toEqual([3, true]);
+    expect(p.predictions).toBe(4);
     expect(p.mispredictions).toBe(4);
   });
 });

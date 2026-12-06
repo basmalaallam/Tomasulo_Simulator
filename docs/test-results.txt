@@ -1,7 +1,23 @@
 
  RUN  v5.1.2 C:/Users/kyril/OneDrive/Desktop/CSEN702_Tomasulo_Simulator
 
- ✓ tests/parser.test.ts > assembly parser > parses the official project example with its label 2ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > stores values little-endian, one byte per address 2ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > round-trips every access kind 0ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > rejects out-of-range accesses 1ms
+ ✓ tests/memory-cache.test.ts > byte-addressable memory > detects overlapping byte ranges 0ms
+ ✓ tests/memory-cache.test.ts > P: random initial memory > fills memory with random doubles 1..10; same seed -> same memory 2ms
+ ✓ tests/memory-cache.test.ts > P: random initial memory > word mode fills 32-bit integers 1..10 1ms
+ ✓ tests/memory-cache.test.ts > P: random initial memory > explicit initial values override the random ones; zero mode is all zero 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > computes block numbers 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > L: starts empty; miss = hit latency + penalty (9), hit = hit latency (2) 1ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > evicts the least recently used block 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > never replaces a block the other memory port is using 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > returns null (and changes nothing) when no line may be replaced 0ms
+ ✓ tests/memory-cache.test.ts > fully associative data cache > an unaligned access spanning two blocks pays two penalties 0ms
+ ✓ tests/memory-cache.test.ts > 2-bit branch predictor (one counter) > starts at 11 and predicts taken 0ms
+ ✓ tests/memory-cache.test.ts > 2-bit branch predictor (one counter) > follows every arrow of the lecture state diagram (Lectures 1-3, slide 78) 0ms
+ ✓ tests/memory-cache.test.ts > 2-bit branch predictor (one counter) > a prediction must miss twice before it changes 0ms
+ ✓ tests/parser.test.ts > assembly parser > parses the official project example with its label 3ms
  ✓ tests/parser.test.ts > assembly parser > supports labels on the same line, comments, lower case and optional # 0ms
  ✓ tests/parser.test.ts > assembly parser > parses memory operands with negative and missing offsets 0ms
  ✓ tests/parser.test.ts > assembly parser > parses BEQZ / BNEZ (compare with zero) 0ms
@@ -13,168 +29,153 @@
  ✓ tests/parser.test.ts > assembly parser > rejects duplicate labels and empty programs 0ms
  ✓ tests/parser.test.ts > assembly parser > warns about writes to R0 and maps DADDUI to ADDI 0ms
  ✓ tests/parser.test.ts > assembly parser > allows a label at the end of the program (branch to exit) 0ms
- ✓ tests/parser.test.ts > assembly parser > parses every built-in example 0ms
- ✓ tests/memory-cache.test.ts > byte-addressable memory > stores values little-endian, one byte per address 1ms
- ✓ tests/memory-cache.test.ts > byte-addressable memory > round-trips every access kind 0ms
- ✓ tests/memory-cache.test.ts > byte-addressable memory > rejects out-of-range accesses 0ms
- ✓ tests/memory-cache.test.ts > byte-addressable memory > detects overlapping byte ranges 0ms
- ✓ tests/memory-cache.test.ts > P: random initial memory > fills memory with random doubles 1..10; same seed -> same memory 1ms
- ✓ tests/memory-cache.test.ts > P: random initial memory > word mode fills 32-bit integers 1..10 0ms
- ✓ tests/memory-cache.test.ts > P: random initial memory > explicit initial values override the random ones; zero mode is all zero 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > computes block numbers 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > L: starts empty; miss = hit latency + penalty (9), hit = hit latency (2) 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > evicts the least recently used block 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > never replaces a block the other memory port is using 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > returns null (and changes nothing) when no line may be replaced 0ms
- ✓ tests/memory-cache.test.ts > fully associative data cache > an unaligned access spanning two blocks pays two penalties 0ms
- ✓ tests/memory-cache.test.ts > 2-bit branch predictor (one counter) > starts at 11 and predicts taken 0ms
- ✓ tests/memory-cache.test.ts > 2-bit branch predictor (one counter) > saturates and needs two mispredictions to flip from a strong state 0ms
- ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 1. FP store (tomasulo) 5ms
+ ✓ tests/parser.test.ts > assembly parser > parses every built-in example 1ms
+ ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 1. FP store (tomasulo) 7ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 2. integer store (tomasulo) 2ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 1. FP store (pipeline) 2ms
- ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 2. integer store (pipeline) 1ms
+ ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > 2. integer store (pipeline) 2ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > delayed FP producer (tomasulo) 2ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > delayed FP producer (pipeline) 1ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > delayed load producer (tomasulo) 1ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > delayed load producer (pipeline) 1ms
  ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > younger overwrite of a forwarded integer (tomasulo) 1ms
- ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > younger overwrite of a forwarded integer (pipeline) 1ms
+ ✓ tests/audit-scenarios.test.ts > delayed store keeps the value of its source at its place in program order > younger overwrite of a forwarded integer (pipeline) 2ms
  ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 3. cache: resident LRU block is kept, only the missing block is loaded 0ms
- ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 4. tomasulo: the cross-block load takes hit + one penalty = 9 cycles 1ms
+ ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 4. tomasulo: the cross-block load takes hit + one penalty = 9 cycles 2ms
  ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 5. pipeline: the cross-block load takes hit + one penalty = 9 cycles 1ms
  ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > cross-block access while the other port holds a block: waits, no overlap, correct 1ms
  ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 1-line cache: a two-block access still completes (tomasulo) 1ms
  ✓ tests/audit-scenarios.test.ts > an access spanning two blocks does not evict a block it needs > 1-line cache: a two-block access still completes (pipeline) 1ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > 6. tomasulo: LD of 2^53 + 1 stops with an error and memory is not changed 0ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > tomasulo: the largest supported values are copied exactly by LD/SD 1ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > tomasulo: ADDI past the limit stops with an error; at the limit it is exact 1ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > 7. pipeline: LD of 2^53 + 1 stops with an error and memory is not changed 0ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > pipeline: the largest supported values are copied exactly by LD/SD 1ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > pipeline: ADDI past the limit stops with an error; at the limit it is exact 0ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > 8. parser: immediate 2^53 + 1 is rejected, not rounded 0ms
- ✓ tests/audit-scenarios.test.ts > integers outside +-(2^53 - 1) are rejected, never rounded > configuration: out-of-range initial integers are rejected 0ms
- ✓ tests/compliance.test.ts > A: pipelined FP units (independent DIV.D overlap) > tomasulo 3ms
- ✓ tests/compliance.test.ts > A: pipelined FP units (independent DIV.D overlap) > pipeline 1ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > 6. tomasulo: LD then SD copies 64-bit values exactly (2^53 + 1, extremes) 5ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > tomasulo: ADDI/SUBI are exact beyond 2^53 and wrap at 64 bits 1ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > tomasulo: LW sign-extends and SW keeps the low 32 bits 1ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > 7. pipeline: LD then SD copies 64-bit values exactly (2^53 + 1, extremes) 3ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > pipeline: ADDI/SUBI are exact beyond 2^53 and wrap at 64 bits 1ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > pipeline: LW sign-extends and SW keeps the low 32 bits 1ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > 8. parser: immediate 2^53 + 1 is rejected, not rounded 0ms
+ ✓ tests/audit-scenarios.test.ts > integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25) > configuration: out-of-range initial integers are rejected 0ms
+ ✓ tests/compliance.test.ts > A: pipelined FP units (independent DIV.D overlap) > tomasulo 5ms
+ ✓ tests/compliance.test.ts > A: pipelined FP units (independent DIV.D overlap) > pipeline 2ms
  ✓ tests/compliance.test.ts > A: pipelined FP units (independent DIV.D overlap) > pipeline: the second DIV.D enters the divider one cycle after the first (D1..D40) 1ms
- ✓ tests/compliance.test.ts > B: pipeline forwarding > ALU -> ALU result is forwarded: no stall, back-to-back EX 1ms
+ ✓ tests/compliance.test.ts > B: pipeline forwarding > ALU -> ALU result is forwarded: no stall, back-to-back EX 2ms
  ✓ tests/compliance.test.ts > B: pipeline forwarding > load-use: the consumer waits for MEM, then gets the value forwarded 1ms
  ✓ tests/compliance.test.ts > B: pipeline forwarding > FP result forwarded to a dependent FP op 0ms
  ✓ tests/compliance.test.ts > C: WAW on a register > tomasulo 1ms
  ✓ tests/compliance.test.ts > C: WAW on a register > pipeline 0ms
  ✓ tests/compliance.test.ts > C: WAW on a register > pipeline: the younger writer never writes back before the older one 0ms
- ✓ tests/compliance.test.ts > D/F: two memory ports, overlap on different blocks > three loads to three blocks: two overlap, the third waits for a port 3ms
+ ✓ tests/compliance.test.ts > D/F: two memory ports, overlap on different blocks > three loads to three blocks: two overlap, the third waits for a port 4ms
  ✓ tests/compliance.test.ts > E: two accesses to the same block are serialized > the second load waits, then hits on the filled block 2ms
- ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > G: RAW - a load to a pending store address is not issued until the store is done 7ms
- ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > H: WAR - a store to a pending load address waits; the load reads the old value 1ms
- ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > I: WAW - a store to a pending store address waits; memory ends with the younger value 1ms
+ ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > G: RAW - a load to a pending store address is not issued until the store is done 8ms
+ ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > H: WAR - a store to a pending load address waits; the load reads the old value 2ms
+ ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > I: WAW - a store to a pending store address waits; memory ends with the younger value 2ms
  ✓ tests/compliance.test.ts > G/H/I: memory RAW / WAR / WAW (Lecture 13: issue waits on an address clash) > a clash stall is recorded with its reason 1ms
  ✓ tests/compliance.test.ts > J: clashes are detected on overlapping bytes, not only equal addresses > tomasulo 3ms
- ✓ tests/compliance.test.ts > J: clashes are detected on overlapping bytes, not only equal addresses > pipeline 1ms
+ ✓ tests/compliance.test.ts > J: clashes are detected on overlapping bytes, not only equal addresses > pipeline 2ms
  ✓ tests/compliance.test.ts > J: clashes are detected on overlapping bytes, not only equal addresses > tomasulo: LW at 96 waits for SD at 96..103; LD waits for SW at 100..103 0ms
- ✓ tests/compliance.test.ts > K: effective addresses are computed in program order > a load whose base register is not ready blocks issue of younger instructions 2ms
- ✓ tests/compliance.test.ts > L: cache timing (hit 2, miss 2 + 7 = 9) > tomasulo 2ms
+ ✓ tests/compliance.test.ts > K: effective addresses are computed in program order > a load whose base register is not ready blocks issue of younger instructions 4ms
+ ✓ tests/compliance.test.ts > L: cache timing (hit 2, miss 2 + 7 = 9) > tomasulo 1ms
  ✓ tests/compliance.test.ts > L: cache timing (hit 2, miss 2 + 7 = 9) > pipeline 1ms
  ✓ tests/compliance.test.ts > M: a 1-line cache cannot serve two blocks at once > the second access waits instead of evicting the busy block 3ms
  ✓ tests/compliance.test.ts > N: predictor starts at 11 (default, after reset, in both architectures) > default configuration 0ms
  ✓ tests/compliance.test.ts > N: predictor starts at 11 (default, after reset, in both architectures) > tomasulo 2ms
- ✓ tests/compliance.test.ts > N: predictor starts at 11 (default, after reset, in both architectures) > pipeline 1ms
- ✓ tests/compliance.test.ts > O: loop, last branch mispredicted, wrong-path store discarded > tomasulo 3ms
- ✓ tests/compliance.test.ts > O: loop, last branch mispredicted, wrong-path store discarded > pipeline 1ms
+ ✓ tests/compliance.test.ts > N: predictor starts at 11 (default, after reset, in both architectures) > pipeline 2ms
+ ✓ tests/compliance.test.ts > O: loop, last branch mispredicted, wrong-path store discarded > tomasulo 4ms
+ ✓ tests/compliance.test.ts > O: loop, last branch mispredicted, wrong-path store discarded > pipeline 2ms
  ✓ tests/compliance.test.ts > Q: official project example > tomasulo 5ms
- ✓ tests/compliance.test.ts > Q: official project example > pipeline 4ms
+ ✓ tests/compliance.test.ts > Q: official project example > pipeline 5ms
  ✓ tests/compliance.test.ts > Q: official project example > Tomasulo needs fewer cycles than the in-order pipeline 0ms
- ✓ tests/compliance.test.ts > R: Lecture 13 loop (SUBI / BNEZ, R1 = 80, F2 = 1.33) > tomasulo 11ms
- ✓ tests/compliance.test.ts > R: Lecture 13 loop (SUBI / BNEZ, R1 = 80, F2 = 1.33) > pipeline 7ms
+ ✓ tests/compliance.test.ts > R: Lecture 13 loop (SUBI / BNEZ, R1 = 80, F2 = 1.33) > tomasulo 13ms
+ ✓ tests/compliance.test.ts > R: Lecture 13 loop (SUBI / BNEZ, R1 = 80, F2 = 1.33) > pipeline 9ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > a waiting operand records the producing station tag 0ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > the CDB carries one result per cycle; losers wait and are counted 1ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > WAR through registers: the older reader keeps its copied value 0ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > a full reservation-station group stalls issue (structural hazard) 0ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > latencies come from the configuration 0ms
- ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > mispredicted branch: wrong-path instructions are flushed without effect 2ms
+ ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > mispredicted branch: wrong-path instructions are flushed without effect 3ms
  ✓ tests/compliance.test.ts > S: renaming and CDB regression (Tomasulo) > out-of-range accesses and infinite loops stop with a clear error 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > official (tomasulo) 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > official (tomasulo) 6ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > official (pipeline) 4ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > basic (tomasulo) 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > basic (pipeline) 2ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > basic (pipeline) 3ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > raw (tomasulo) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > raw (pipeline) 1ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > raw (pipeline) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > war (tomasulo) 3ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > war (pipeline) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > waw (tomasulo) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > waw (pipeline) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > cdb (tomasulo) 1ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > waw (tomasulo) 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > waw (pipeline) 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > cdb (tomasulo) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > cdb (pipeline) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > cache (tomasulo) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > cache (pipeline) 1ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > clash (tomasulo) 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > clash (pipeline) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > overlap (tomasulo) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > overlap (pipeline) 1ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > clash (tomasulo) 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > clash (pipeline) 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > overlap (tomasulo) 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > overlap (pipeline) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > taken (tomasulo) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > taken (pipeline) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > not-taken (tomasulo) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > not-taken (pipeline) 1ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mispredict (tomasulo) 2ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mispredict (tomasulo) 3ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mispredict (pipeline) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > loop (tomasulo) 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > loop (tomasulo) 4ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > loop (pipeline) 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > countdown (tomasulo) 1ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > countdown (tomasulo) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > countdown (pipeline) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > rs-full (tomasulo) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > rs-full (pipeline) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mixed (tomasulo) 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mixed (pipeline) 2ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mixed (pipeline) 3ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > fp-pipelined (tomasulo) 3ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > fp-pipelined (pipeline) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mem-ports (tomasulo) 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mem-ports (pipeline) 1ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > mem-ports (pipeline) 2ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > same-block (tomasulo) 1ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > same-block (pipeline) 1ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > lecture13 (tomasulo) 10ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > lecture13 (pipeline) 6ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #1 5ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #2 11ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #3 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > lecture13 (tomasulo) 12ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > every built-in example, both architectures > lecture13 (pipeline) 7ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #1 6ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #2 12ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #3 5ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #4 7ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #5 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #6 7ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #7 3ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #5 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #6 8ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #7 4ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #8 8ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #9 10ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #9 11ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #10 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #11 12ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #12 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #13 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #14 2ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #15 8ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #16 6ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #17 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #18 6ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #11 14ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #12 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #13 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #14 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #15 9ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #16 7ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #17 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #18 8ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #19 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #20 7ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #21 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #22 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #23 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #24 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #25 5ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #26 5ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #27 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #20 9ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #21 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #22 6ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #23 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #24 6ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #25 7ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #26 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #27 6ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #28 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #29 8ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #30 10ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #31 6ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #32 4ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #29 9ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #30 13ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #31 7ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #32 5ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #33 3ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #34 6ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #34 7ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #35 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #36 8ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #36 9ms
  ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #37 6ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #38 4ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #39 11ms
- ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #40 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #38 5ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #39 10ms
+ ✓ tests/compliance.test.ts > T: differential testing against the sequential reference > random program #40 4ms
 
  Test Files  4 passed (4)
-      Tests  171 passed (171)
-   Start at  19:26:37
-   Duration  614ms (tests 72%, import 15%, transform 9%, worker 4%)
+      Tests  172 passed (172)
+   Start at  20:24:03
+   Duration  711ms (tests 74%, import 15%, transform 8%, worker 4%)
 

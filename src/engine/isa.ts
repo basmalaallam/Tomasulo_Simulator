@@ -1,5 +1,4 @@
-import type { InstrClass, LatencyKey, MemKind, Opcode, RegKind, RegRef, StationGroup } from './types';
-import { SimulationError } from './types';
+import type { InstrClass, LatencyKey, MemKind, Opcode, RegKind, RegRef, StationGroup, Val } from './types';
 
 /** Operand layout of an instruction, used by the parser. */
 export type OperandFormat = 'fp3' | 'intImm' | 'load' | 'store' | 'branch' | 'branchZ';
@@ -85,29 +84,37 @@ export function regName(r: RegRef | undefined): string {
   return r ? `${r.kind}${r.index}` : '';
 }
 
-function exactInt(v: number, opcode: Opcode): number {
-  if (!Number.isSafeInteger(v)) {
-    throw new SimulationError(`${opcode}: the result ${v} is outside the supported integer range +-${Number.MAX_SAFE_INTEGER} (2^53 - 1)`);
-  }
-  return v;
+/**
+ * Integer values are exact 64-bit two's-complement numbers (BigInt), like the
+ * 64-bit integer registers of MIPS64. A result that does not fit in 64 bits
+ * wraps around, as in 64-bit hardware.
+ */
+export function toInt64(v: Val): bigint {
+  return BigInt.asIntN(64, typeof v === 'bigint' ? v : BigInt(Math.trunc(v)));
 }
 
-export function computeAlu(opcode: Opcode, a: number, b: number): number {
+/** Effective address = base register + offset. */
+export function effectiveAddress(base: Val, offset: number): number {
+  return Number(toInt64(base) + BigInt(offset));
+}
+
+export function computeAlu(opcode: Opcode, a: Val, b: Val): Val {
   switch (opcode) {
-    case 'ADD.D': return a + b;
-    case 'SUB.D': return a - b;
-    case 'MUL.D': return a * b;
-    case 'DIV.D': return a / b;
-    case 'ADDI': return exactInt(a + b, opcode);
-    case 'SUBI': return exactInt(a - b, opcode);
+    case 'ADD.D': return Number(a) + Number(b);
+    case 'SUB.D': return Number(a) - Number(b);
+    case 'MUL.D': return Number(a) * Number(b);
+    case 'DIV.D': return Number(a) / Number(b);
+    case 'ADDI': return toInt64(toInt64(a) + toInt64(b));
+    case 'SUBI': return toInt64(toInt64(a) - toInt64(b));
     default:
       throw new Error(`computeAlu: ${opcode} is not an ALU operation`);
   }
 }
 
 /** BNEZ/BEQZ are parsed with R0 as the second operand, so they compare with 0. */
-export function branchTaken(opcode: Opcode, a: number, b: number): boolean {
-  if (opcode === 'BNE' || opcode === 'BNEZ') return a !== b;
-  if (opcode === 'BEQ' || opcode === 'BEQZ') return a === b;
+export function branchTaken(opcode: Opcode, a: Val, b: Val): boolean {
+  const equal = toInt64(a) === toInt64(b);
+  if (opcode === 'BNE' || opcode === 'BNEZ') return !equal;
+  if (opcode === 'BEQ' || opcode === 'BEQZ') return equal;
   throw new Error(`branchTaken: ${opcode} is not a branch`);
 }

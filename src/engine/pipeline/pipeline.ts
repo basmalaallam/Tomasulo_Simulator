@@ -1,7 +1,7 @@
 import { accessCache, createCache } from '../cache/cache';
 import { bits, createPredictor, predict, updatePredictor } from '../branchPredictor/predictor';
 import { createRegisterFile, fmtNum, hex, newDynInst, setPhase } from '../common';
-import { MEM_WIDTH, branchTaken, computeAlu, regName } from '../isa';
+import { MEM_WIDTH, branchTaken, computeAlu, effectiveAddress, regName } from '../isa';
 import { checkRange, createMemory, loadValue, writeValue } from '../memory/memory';
 import {
   SimulationError,
@@ -20,6 +20,7 @@ import {
   type SimStats,
   type Simulator,
   type StageSlot,
+  type Val,
 } from '../types';
 
 /**
@@ -78,7 +79,7 @@ interface Slot {
    * instruction may have overwritten the register by then (WAR).
    */
   storeFrom: DynInst | null;
-  storeData: number;
+  storeData: Val;
 }
 
 const UNIT_OF: Record<string, { unit: string; prefix: string }> = {
@@ -171,8 +172,8 @@ export class PipelineEngine implements Simulator {
   }
 
   /** Value of a register for slot s: forwarded from the youngest older writer, or from the register file. */
-  private valueOf(ref: RegRef, s: Slot): number {
-    if (ref.kind === 'R' && ref.index === 0) return 0;
+  private valueOf(ref: RegRef, s: Slot): Val {
+    if (ref.kind === 'R' && ref.index === 0) return 0n;
     const writers = this.writersOf(ref, s);
     const w = writers[writers.length - 1];
     if (w) {
@@ -337,7 +338,7 @@ export class PipelineEngine implements Simulator {
     const u = this.unitOf(instr);
     const lat = this.exLatency(instr);
     // Read the operands now (from the register file or a forwarding path).
-    const src = (r: RegRef | undefined) => (r ? this.valueOf(r, s) : 0);
+    const src = (r: RegRef | undefined): Val => (r ? this.valueOf(r, s) : 0);
     for (const r of [instr.src1, instr.cls === 'store' ? undefined : instr.src2]) {
       if (!r) continue;
       const w = this.writersOf(r, s);
@@ -352,15 +353,15 @@ export class PipelineEngine implements Simulator {
         s.inst.result = computeAlu(instr.opcode, src(instr.src1), instr.imm!);
         break;
       case 'load':
-        s.inst.address = src(instr.src1) + instr.imm!;
+        s.inst.address = effectiveAddress(src(instr.src1), instr.imm!);
         break;
       case 'store': {
-        s.inst.address = src(instr.src1) + instr.imm!;
+        s.inst.address = effectiveAddress(src(instr.src1), instr.imm!);
         // Fix the data source now, in program order (see Slot.storeFrom).
         const r = instr.src2!;
         const writers = this.writersOf(r, s);
         s.storeFrom = writers.length ? writers[writers.length - 1].inst : null;
-        s.storeData = s.storeFrom || (r.kind === 'R' && r.index === 0) ? 0 : this.regs[r.kind][r.index].value;
+        s.storeData = s.storeFrom || (r.kind === 'R' && r.index === 0) ? 0n : this.regs[r.kind][r.index].value;
         s.inst.sources.push({ reg: regName(r), tag: null, producerId: s.storeFrom?.id ?? null, role: 'k' });
         break;
       }

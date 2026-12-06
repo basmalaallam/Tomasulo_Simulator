@@ -52,7 +52,7 @@ export function DocsPage() {
         </Panel>
 
         <Panel title="Branches: prediction without speculation" icon={<GitBranch size={15} />}>
-          <P>Fetch follows one 2-bit saturating counter that starts at 11 (SNT 00 → WNT 01 → WT 10 → ST 11; predict taken when ≥ 10). It is updated once per resolved branch. Instructions after an unresolved branch are <b>issued</b> (they occupy stations and rename registers, and can capture CDB values) but are <b>not allowed to execute</b> until every older branch resolves. A checkpoint of the register status is taken when a branch issues and is kept up to date by CDB broadcasts.</P>
+          <P>Fetch follows one 2-bit predictor that starts at 11 and uses the state diagram from Lectures 1–3: predict taken in 11 and 10; 11 →(not taken) 10 →(not taken) 00; 00 →(taken) 01 →(taken) 11; 10 →(taken) 11; 01 →(not taken) 00. It is updated once per resolved branch. Instructions after an unresolved branch are <b>issued</b> (they occupy stations and rename registers, and can capture CDB values) but are <b>not allowed to execute</b> until every older branch resolves. A checkpoint of the register status is taken when a branch issues and is kept up to date by CDB broadcasts.</P>
           <P>On a correct prediction the younger instructions are released. On a misprediction every younger instruction is flushed (stations freed), the queue is cleared, the register status is restored from the checkpoint and fetch restarts at the correct address. Because wrong-path instructions never execute, they cannot change registers, memory or the cache.</P>
         </Panel>
 

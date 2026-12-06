@@ -28,7 +28,7 @@ function runChecked(mode: SimMode, source: string, config: SimConfig): Simulator
   while (!sim.done) {
     sim.step();
     const s = sim.snapshot();
-    expect(s.regs.R[0].value, 'R0 is always 0').toBe(0);
+    expect(s.regs.R[0].value, 'R0 is always 0').toBe(0n);
     if (s.mode === 'tomasulo') {
       expect(s.memPorts.length, `cycle ${s.cycle}: at most 2 memory operations`).toBeLessThanOrEqual(2);
       const blocks = s.memPorts.flatMap((p) => p.blocks);
@@ -392,7 +392,7 @@ describe('T: differential testing against the sequential reference', () => {
           expect(sim.haltReason).toBe('completed');
           expectSameAsReference(sim, e.code, c);
           const snap = sim.snapshot();
-          for (const [i, v] of Object.entries(e.expect.R ?? {})) expect(snap.regs.R[Number(i)].value, `R${i}`).toBe(v);
+          for (const [i, v] of Object.entries(e.expect.R ?? {})) expect(snap.regs.R[Number(i)].value, `R${i}`).toBe(BigInt(v));
           for (const [i, v] of Object.entries(e.expect.F ?? {})) expect(snap.regs.F[Number(i)].value, `F${i}`).toBeCloseTo(v, 6);
           for (const m of e.expect.memory ?? []) expect(readValue(snap.memory, m.address, m.kind), `mem[${m.address}]`).toBeCloseTo(m.value, 6);
         });

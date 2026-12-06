@@ -3,13 +3,13 @@ import { ArrowRight, Bus, Clock3, GitBranch, ListOrdered, ScrollText } from 'luc
 import { fmtNum } from '../../engine/common';
 import { GROUP_LABEL } from '../../engine/isa';
 import { bits, PREDICTOR_STATE_NAMES } from '../../engine/branchPredictor/predictor';
-import type { DynInst, EventType, PipeStage, RegisterFile, SimEvent, Snapshot, StationEntry, StationGroup, TomasuloSnapshot } from '../../engine/types';
+import type { DynInst, EventType, PipeStage, RegisterFile, SimEvent, Snapshot, StationEntry, StationGroup, TomasuloSnapshot, Val } from '../../engine/types';
 import { useSim } from '../../store/simStore';
 import { useSimView } from '../../hooks/useSimView';
 import { at, instStatusAt, phaseAt, PHASE_META } from '../../utils/view';
 import { Badge, Empty, Panel } from '../common/ui';
 
-const V = ({ v }: { v: number | null }) => (v === null ? <span className="dash">—</span> : <span className="vval">{fmtNum(v)}</span>);
+const V = ({ v }: { v: Val | null }) => (v === null ? <span className="dash">—</span> : <span className="vval">{fmtNum(v)}</span>);
 const Q = ({ q }: { q: string | null }) => (q ? <span className="qtag">{q}</span> : <span className="dash">—</span>);
 
 /* ------------------------------------------------------------ status table */
@@ -219,7 +219,7 @@ export function RegisterPanel({ regs, prev, kind, compact }: { regs: RegisterFil
   }
   const list = regs[kind]
     .map((r, i) => ({ ...r, i, name: `${kind}${i}`, changed: prev ? prev[kind][i].value !== r.value || prev[kind][i].qi !== r.qi : false }))
-    .filter((r) => !onlyUsed || r.value !== 0 || r.qi || used.has(r.name) || r.changed);
+    .filter((r) => !onlyUsed || Number(r.value) !== 0 || r.qi || used.has(r.name) || r.changed);
   return (
     <div>
       <div className="row" style={{ padding: '8px 12px 0' }}>
@@ -396,7 +396,7 @@ export function PredictorPanel({ snap }: { snap: Snapshot }) {
             <span>Resolved: <b className="mono">{p.predictions}</b></span>
             <span>Mispredicted: <b className="mono" style={{ color: p.mispredictions ? 'var(--red)' : undefined }}>{p.mispredictions}</b></span>
           </div>
-          <div className="faint" style={{ fontSize: 11.5 }}>Branch{branches.length > 1 ? 'es' : ''}: {branches.map((b) => b.text).join(', ')}. Taken → counter + 1 (max 11), not taken → counter − 1 (min 00).</div>
+          <div className="faint" style={{ fontSize: 11.5 }}>Branch{branches.length > 1 ? 'es' : ''}: {branches.map((b) => b.text).join(', ')}. Lecture state diagram: 11 –NT→ 10 –NT→ 00, 00 –T→ 01 –T→ 11, 10 –T→ 11, 01 –NT→ 00.</div>
         </div>
       )}
     </Panel>

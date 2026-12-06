@@ -1,10 +1,10 @@
-import type { DynInst, Instruction, PhaseEntry, PhaseKind, RegisterFile, SimConfig } from './types';
+import type { DynInst, Instruction, PhaseEntry, PhaseKind, RegisterFile, SimConfig, Val } from './types';
 
 /** 32 integer and 32 FP registers. R0 is always 0. */
 export function createRegisterFile(config: SimConfig): RegisterFile {
   const mk = (kind: 'R' | 'F') =>
     Array.from({ length: 32 }, (_, i) => ({
-      value: kind === 'R' && i === 0 ? 0 : (config.initialRegisters[kind][i] ?? 0),
+      value: (kind === 'R' ? BigInt(i === 0 ? 0 : Math.trunc(config.initialRegisters.R[i] ?? 0)) : (config.initialRegisters.F[i] ?? 0)) as Val,
       qi: null as string | null,
     }));
   return { R: mk('R'), F: mk('F') };
@@ -59,8 +59,9 @@ export function setPhase(inst: DynInst, cycle: number, kind: PhaseKind, detail?:
   }
 }
 
-export function fmtNum(v: number | null | undefined): string {
+export function fmtNum(v: Val | null | undefined): string {
   if (v === null || v === undefined) return '—';
+  if (typeof v === 'bigint') return v.toString(); // exact 64-bit integer
   if (Number.isNaN(v)) return 'NaN';
   if (!Number.isFinite(v)) return v > 0 ? '∞' : '-∞';
   if (Number.isInteger(v)) return String(v);

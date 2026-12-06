@@ -1,7 +1,7 @@
 import { accessCache, blocksOf, createCache } from '../cache/cache';
 import { bits, createPredictor, predict, updatePredictor } from '../branchPredictor/predictor';
 import { cloneRegs, createRegisterFile, fmtNum, hex, newDynInst, setPhase } from '../common';
-import { GROUP_LABEL, GROUP_OF_CLASS, GROUP_TAG_PREFIX, MEM_WIDTH, branchTaken, computeAlu, regName } from '../isa';
+import { GROUP_LABEL, GROUP_OF_CLASS, GROUP_TAG_PREFIX, MEM_WIDTH, branchTaken, computeAlu, effectiveAddress, regName } from '../isa';
 import { checkRange, createMemory, loadValue, rangesOverlap, writeValue } from '../memory/memory';
 import {
   SimulationError,
@@ -24,6 +24,7 @@ import {
   type StationEntry,
   type StationGroup,
   type TomasuloSnapshot,
+  type Val,
 } from '../types';
 
 /**
@@ -158,9 +159,9 @@ export class TomasuloEngine implements Simulator {
   }
 
   /** Reads a register for issue: its value, or the tag (Qi) of the station that will produce it. */
-  private readOperand(ref: RegRef | undefined): { v: number | null; q: string | null } {
+  private readOperand(ref: RegRef | undefined): { v: Val | null; q: string | null } {
     if (!ref) return { v: null, q: null };
-    if (ref.kind === 'R' && ref.index === 0) return { v: 0, q: null };
+    if (ref.kind === 'R' && ref.index === 0) return { v: 0n, q: null };
     const r = this.regs[ref.kind][ref.index];
     return r.qi ? { v: null, q: r.qi } : { v: r.value, q: null };
   }
@@ -467,7 +468,7 @@ export class TomasuloEngine implements Simulator {
 
     // Loads/stores: compute the effective address in program order and check for clashes.
     let address: number | null = null;
-    let baseValue = 0;
+    let baseValue: Val = 0n;
     if (instr.cls === 'load' || instr.cls === 'store') {
       const base = this.readOperand(instr.src1);
       if (base.q) {
@@ -475,7 +476,7 @@ export class TomasuloEngine implements Simulator {
         return;
       }
       baseValue = base.v!;
-      address = baseValue + instr.imm!;
+      address = effectiveAddress(baseValue, instr.imm!);
       const width = MEM_WIDTH[instr.memKind!];
       // Older accesses still in a load/store buffer. Like a station, a buffer
       // freed in cycle c only counts as free from cycle c+1.

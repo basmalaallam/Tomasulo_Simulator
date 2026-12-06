@@ -1,5 +1,5 @@
 import { MEM_WIDTH } from '../isa';
-import type { MemInit, MemInitKind, RandomMemoryMode } from '../types';
+import type { MemInit, MemInitKind, RandomMemoryMode, Val } from '../types';
 import { SimulationError } from '../types';
 
 /**
@@ -40,22 +40,24 @@ export function createMemory(size: number, init: MemInit[] = [], mode: RandomMem
   return mem;
 }
 
-export function encodeValue(kind: MemInitKind, value: number): Uint8Array {
+export function encodeValue(kind: MemInitKind, value: Val): Uint8Array {
   const buf = new ArrayBuffer(8);
   const dv = new DataView(buf);
-  const v = Number.isFinite(value) ? value : 0;
+  // Integers are written exactly from their 64-bit value (SW keeps the low 32 bits).
+  const big = typeof value === 'bigint' ? value : BigInt(Math.trunc(Number.isFinite(value) ? value : 0));
+  const v = Number(big);
   switch (kind) {
     case 'byte':
       dv.setUint8(0, Math.trunc(v) & 0xff);
       break;
     case 'word':
-      dv.setInt32(0, Math.trunc(v) | 0, true);
+      dv.setInt32(0, Number(BigInt.asIntN(32, big)), true);
       break;
     case 'dword':
-      dv.setBigInt64(0, BigInt.asIntN(64, BigInt(Math.trunc(v))), true);
+      dv.setBigInt64(0, BigInt.asIntN(64, big), true);
       break;
     case 'double':
-      dv.setFloat64(0, value, true);
+      dv.setFloat64(0, Number(value), true);
       break;
   }
   return new Uint8Array(buf, 0, MEM_WIDTH[kind]);
@@ -92,32 +94,19 @@ export function readValue(mem: Uint8Array, address: number, kind: MemInitKind): 
 }
 
 /**
- * Integer registers are JavaScript numbers, which hold integers exactly only
- * up to +-(2^53 - 1). Values outside that range are rejected with an error
- * instead of being rounded silently.
+ * Load used by the engines. Integer loads give exact BigInt values (LW
+ * sign-extends 32 bits to 64, LD reads all 64 bits); L.D gives a number.
  */
-export const MAX_EXACT_INT = Number.MAX_SAFE_INTEGER;
-
-export function checkExactInt(value: number | bigint, where: string): void {
-  const ok = typeof value === 'bigint' ? value <= BigInt(MAX_EXACT_INT) && value >= -BigInt(MAX_EXACT_INT) : Number.isSafeInteger(value);
-  if (!ok) {
-    throw new SimulationError(
-      `${where}: the integer ${value} is outside the supported range +-${MAX_EXACT_INT} (2^53 - 1). Integer registers hold values exactly only inside this range, so the simulation stops instead of rounding.`,
-    );
-  }
-}
-
-/** Load used by the engines: like readValue, but a 64-bit integer that a register cannot hold exactly is an error. */
-export function loadValue(mem: Uint8Array, address: number, kind: MemInitKind): number {
-  if (kind === 'dword') {
-    checkRange(mem, address, 8);
-    const raw = new DataView(mem.buffer, mem.byteOffset + address, 8).getBigInt64(0, true);
-    checkExactInt(raw, `LD from address ${address}`);
-  }
+export function loadValue(mem: Uint8Array, address: number, kind: MemInitKind): Val {
+  const w = MEM_WIDTH[kind];
+  checkRange(mem, address, w);
+  const dv = new DataView(mem.buffer, mem.byteOffset + address, w);
+  if (kind === 'word') return BigInt(dv.getInt32(0, true));
+  if (kind === 'dword') return dv.getBigInt64(0, true);
   return readValue(mem, address, kind);
 }
 
-export function writeValue(mem: Uint8Array, address: number, kind: MemInitKind, value: number): void {
+export function writeValue(mem: Uint8Array, address: number, kind: MemInitKind, value: Val): void {
   const w = MEM_WIDTH[kind];
   checkRange(mem, address, w);
   mem.set(encodeValue(kind, value), address);

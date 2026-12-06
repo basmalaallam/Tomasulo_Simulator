@@ -115,8 +115,15 @@ export interface SimConfig {
   initialMemory: MemInit[];
 }
 
+/**
+ * A register or result value. Integer (R) registers hold exact 64-bit
+ * two's-complement integers as BigInt (MIPS64: 64-bit GPRs); FP (F)
+ * registers hold JavaScript numbers (IEEE-754 doubles).
+ */
+export type Val = number | bigint;
+
 export interface RegisterEntry {
-  value: number;
+  value: Val;
   /** Tag of the reservation station that will produce this register (Tomasulo Qi). */
   qi: string | null;
 }
@@ -188,7 +195,7 @@ export interface DynInst {
   flushedCycle: number | null;
   flushedBy: number | null;
   state: InstState;
-  result: number | null;
+  result: Val | null;
   address: number | null;
   cacheHit: boolean | null;
   predictedTaken: boolean | null;
@@ -276,8 +283,8 @@ export interface StationEntry {
   instId: number | null;
   op: Opcode | null;
   text: string | null;
-  vj: number | null;
-  vk: number | null;
+  vj: Val | null;
+  vk: Val | null;
   qj: string | null;
   qk: string | null;
   /** Effective address (loads/stores), immediate is in Vk for ADDI/SUBI, target for branches. */
@@ -303,7 +310,7 @@ export interface QueueEntry {
 
 export interface CdbRecord {
   cycle: number;
-  published: { tag: string; instId: number; value: number; text: string }[];
+  published: { tag: string; instId: number; value: Val; text: string }[];
   waiting: { tag: string; instId: number; text: string }[];
 }
 

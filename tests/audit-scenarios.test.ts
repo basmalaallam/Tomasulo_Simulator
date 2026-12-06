@@ -8,7 +8,7 @@ import { accessCache, createCache } from '../src/engine/cache/cache';
 import { validateConfig } from '../src/engine/config';
 import { parseProgram } from '../src/engine/parser/parser';
 import type { SimConfig, SimMode, Simulator } from '../src/engine/types';
-import { byText, cfg, mem, R, run } from './helpers';
+import { byText, cfg, mem, R, Rbig, run } from './helpers';
 import { referenceRun } from './reference';
 
 const MODES: SimMode[] = ['tomasulo', 'pipeline'];
@@ -128,46 +128,64 @@ describe('an access spanning two blocks does not evict a block it needs', () => 
 });
 
 // ---------------------------------------------------------------- 6, 7, 8
-describe('integers outside +-(2^53 - 1) are rejected, never rounded', () => {
-  const big = 2n ** 53n + 1n; // 9007199254740993
+describe('integer registers are exact 64-bit (MIPS64, Lectures 1-3 slide 25)', () => {
   const words = (v: bigint, at: number) => [
     { address: at, kind: 'word' as const, value: Number(BigInt.asIntN(32, v)) },
     { address: at + 4, kind: 'word' as const, value: Number(BigInt.asIntN(32, v >> 32n)) },
   ];
-  const ldsd = 'LD R1, 0(R0)\nSD R1, 8(R0)';
+  const ldsd = `LD R1, 0(R0)
+SD R1, 8(R0)`;
+  const memOf = (sim: Simulator) => sim.snapshot().memory;
 
   for (const [n, mode] of [[6, 'tomasulo'], [7, 'pipeline']] as const) {
-    it(`${n}. ${mode}: LD of 2^53 + 1 stops with an error and memory is not changed`, () => {
-      const c = cfg((x) => {
-        x.randomMemory = 'zero';
-        x.initialMemory = words(big, 0);
-      });
-      const sim = run(ldsd, c, mode);
-      expect(sim.haltReason).toBe('error');
-      expect(sim.error).toMatch(/9007199254740993 is outside the supported range/);
-      expect(Array.from(sim.snapshot().memory.slice(8, 16))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
-    });
-
-    it(`${mode}: the largest supported values are copied exactly by LD/SD`, () => {
-      for (const v of [2n ** 53n - 1n, -(2n ** 53n - 1n)]) {
+    it(`${n}. ${mode}: LD then SD copies 64-bit values exactly (2^53 + 1, extremes)`, () => {
+      for (const v of [2n ** 53n + 1n, 2n ** 63n - 1n, -(2n ** 63n), -9007199254740993n, 0x0123456789abcdefn]) {
         const c = cfg((x) => {
           x.randomMemory = 'zero';
           x.initialMemory = words(v, 0);
         });
         const sim = run(ldsd, c, mode);
         expect(sim.error).toBeNull();
-        const m = sim.snapshot().memory;
-        expect(Array.from(m.slice(8, 16))).toEqual(Array.from(m.slice(0, 8)));
-        expect(BigInt(R(sim, 1))).toBe(v);
+        expect(Rbig(sim, 1)).toBe(v);
+        expect(Array.from(memOf(sim).slice(8, 16))).toEqual(Array.from(memOf(sim).slice(0, 8)));
+        sameAsReference(sim, ldsd, c);
       }
     });
 
-    it(`${mode}: ADDI past the limit stops with an error; at the limit it is exact`, () => {
-      const c = cfg((x) => (x.initialRegisters.R = { 1: Number.MAX_SAFE_INTEGER - 1 }));
-      expect(R(run('ADDI R2, R1, #1', c, mode), 2)).toBe(Number.MAX_SAFE_INTEGER);
-      const bad = run('ADDI R2, R1, #2', c, mode);
-      expect(bad.haltReason).toBe('error');
-      expect(bad.error).toMatch(/ADDI: the result .* is outside the supported integer range/);
+    it(`${mode}: ADDI/SUBI are exact beyond 2^53 and wrap at 64 bits`, () => {
+      const src = `LD R1, 0(R0)
+ADDI R2, R1, #2
+SUBI R3, R1, #1
+LD R4, 8(R0)
+ADDI R5, R4, #1
+BNE R2, R3, END
+ADDI R6, R0, #1
+END:`;
+      const c = cfg((x) => {
+        x.randomMemory = 'zero';
+        x.initialMemory = [...words(2n ** 53n + 1n, 0), ...words(2n ** 63n - 1n, 8)];
+      });
+      const sim = run(src, c, mode);
+      expect(Rbig(sim, 2)).toBe(2n ** 53n + 3n);
+      expect(Rbig(sim, 3)).toBe(2n ** 53n);
+      expect(Rbig(sim, 5)).toBe(-(2n ** 63n)); // 64-bit wrap-around
+      expect(Rbig(sim, 6)).toBe(0n); // BNE compared the exact values (not equal), so it was taken
+      sameAsReference(sim, src, c);
+    });
+
+    it(`${mode}: LW sign-extends and SW keeps the low 32 bits`, () => {
+      const src = `LW R1, 0(R0)
+LD R2, 8(R0)
+SW R2, 16(R0)
+LW R3, 16(R0)`;
+      const c = cfg((x) => {
+        x.randomMemory = 'zero';
+        x.initialMemory = [{ address: 0, kind: 'word', value: -5 }, ...words(0x7fffffff_80000001n, 8)];
+      });
+      const sim = run(src, c, mode);
+      expect(Rbig(sim, 1)).toBe(-5n);
+      expect(Rbig(sim, 3)).toBe(-2147483647n); // low word 0x80000001, sign-extended
+      sameAsReference(sim, src, c);
     });
   }
 
