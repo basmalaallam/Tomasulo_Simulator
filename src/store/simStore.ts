@@ -286,10 +286,12 @@ export const useSim = create<StoreState>()(
       name: 'tomasulo-studio',
       // Version 2: new configuration format (predictor starts at 11, random memory,
       // no CDB/forwarding options). Older saved settings are replaced by the defaults.
-      version: 2,
+      // Version 3: updated clarifications - memory starts with the course values.
+      version: 3,
       migrate: (persisted, version) => {
         const p = persisted as Partial<StoreState>;
         if (version < 2) return { ...p, config: cloneConfig(DEFAULT_CONFIG), source: p.source, activeExampleId: null } as StoreState;
+        if (version < 3 && p.config) p.config = { ...p.config, randomMemory: 'course' };
         return p as StoreState;
       },
       partialize: (s) => ({

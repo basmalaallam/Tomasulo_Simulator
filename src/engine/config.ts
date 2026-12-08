@@ -13,7 +13,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   queueSize: 8,
   cache: { size: 64, blockSize: 16, hitLatency: 1, missPenalty: 10 },
   memorySize: 1024,
-  randomMemory: 'double',
+  randomMemory: 'course',
   memorySeed: 702,
   predictorInitial: 3,
   maxCycles: 5000,
@@ -62,7 +62,7 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
   range('memorySize', c.memorySize, LIMITS.memorySize, 'Memory size');
   range('maxCycles', c.maxCycles, LIMITS.maxCycles, 'Cycle limit');
   range('memorySeed', c.memorySeed, LIMITS.seed, 'Random seed');
-  if (!['double', 'word', 'zero'].includes(c.randomMemory)) issues.push({ field: 'randomMemory', message: 'Unknown memory fill mode' });
+  if (!['course', 'double', 'word', 'zero'].includes(c.randomMemory)) issues.push({ field: 'randomMemory', message: 'Unknown memory fill mode' });
   if (isInt(c.cache.blockSize) && !isPow2(c.cache.blockSize)) {
     issues.push({ field: 'cache.blockSize', message: 'Block size must be a power of two (1, 2, 4, 8, 16, ...)' });
   }

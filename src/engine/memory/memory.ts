@@ -22,14 +22,23 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
+/** Updated project clarifications: the first 80 bytes hold these 10 doubles (8 bytes each). */
+export const COURSE_MEMORY = [4, 2, 3, 6, 5, 10, 7, 8, 9, 9];
+
 /**
- * Creates the memory. First every slot gets a random value 1..10
- * ('double': one double per 8 bytes, 'word': one 32-bit integer per 4 bytes),
- * then the explicit values from the configuration overwrite their bytes.
+ * Creates the memory:
+ *  - 'course': bytes 0..79 = the 10 doubles of COURSE_MEMORY, the rest 0
+ *  - 'double' / 'word': every slot gets a random value 1..10 (seeded)
+ *  - 'zero': all 0
+ * Then the explicit values from the configuration overwrite their bytes.
  */
 export function createMemory(size: number, init: MemInit[] = [], mode: RandomMemoryMode = 'zero', seed = 1): Uint8Array {
   const mem = new Uint8Array(size);
-  if (mode !== 'zero') {
+  if (mode === 'course') {
+    COURSE_MEMORY.forEach((v, i) => {
+      if ((i + 1) * 8 <= size) writeValue(mem, i * 8, 'double', v);
+    });
+  } else if (mode !== 'zero') {
     const rand = seededRandom(seed);
     const step = mode === 'double' ? 8 : 4;
     for (let addr = 0; addr + step <= size; addr += step) {

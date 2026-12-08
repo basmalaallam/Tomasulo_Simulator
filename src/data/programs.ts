@@ -45,16 +45,16 @@ S.D F2, 0(R1)
 ADDI R1, R1, #8
 BNE R1, R2, LOOP
 `,
+    // Memory = the course values from the updated clarifications (4, 2, 3, 6, ... at 0, 8, 16, 24, ...).
     registers: { F: { 4: 2, 6: 1 } },
-    memory: [dbl(0, 1.5), dbl(8, 2.5), dbl(16, 3.5), dbl(24, 4.5)],
     expect: {
       R: { 1: 32, 2: 32 },
-      F: { 0: 4.5, 2: 10, 4: 2, 6: 1 },
+      F: { 0: 6, 2: 13, 4: 2, 6: 1 },
       memory: [
-        { address: 0, kind: 'double', value: 4 },
-        { address: 8, kind: 'double', value: 6 },
-        { address: 16, kind: 'double', value: 8 },
-        { address: 24, kind: 'double', value: 10 },
+        { address: 0, kind: 'double', value: 9 },
+        { address: 8, kind: 'double', value: 5 },
+        { address: 16, kind: 'double', value: 7 },
+        { address: 24, kind: 'double', value: 13 },
       ],
     },
   },

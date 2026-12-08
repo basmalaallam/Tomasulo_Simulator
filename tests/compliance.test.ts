@@ -298,7 +298,7 @@ describe('O: loop, last branch mispredicted, wrong-path store discarded', () => 
   }
 });
 
-describe('Q: official project example', () => {
+describe('Q: official project example (course memory values)', () => {
   const stats: Record<string, number> = {};
   for (const mode of MODES) {
     it(mode, () => {
@@ -307,8 +307,9 @@ describe('Q: official project example', () => {
       const sim = runChecked(mode, e.code, c);
       expectSameAsReference(sim, e.code, c);
       expect([R(sim, 1), R(sim, 2)]).toEqual([32, 32]);
-      expect([F(sim, 0), F(sim, 2)]).toEqual([4.5, 10]);
-      expect([0, 8, 16, 24].map((a) => mem(sim, a, 'double'))).toEqual([4, 6, 8, 10]);
+      // memory starts with the course values 4, 2, 3, 6 (updated clarifications); Y = X * 2 + 1
+      expect([F(sim, 0), F(sim, 2)]).toEqual([6, 13]);
+      expect([0, 8, 16, 24].map((a) => mem(sim, a, 'double'))).toEqual([9, 5, 7, 13]);
       const st = sim.stats();
       expect(st.completed).toBe(26);
       expect(st.branches).toBe(4);

@@ -64,9 +64,12 @@ export function fmtNum(v: Val | null | undefined): string {
   if (typeof v === 'bigint') return v.toString(); // exact 64-bit integer
   if (Number.isNaN(v)) return 'NaN';
   if (!Number.isFinite(v)) return v > 0 ? '∞' : '-∞';
-  if (Number.isInteger(v)) return String(v);
-  const s = v.toPrecision(6);
-  return String(Number(s));
+  // FP values: at least 2 decimals (4 -> "4.00", 0.5 -> "0.50", 1.33 -> "1.33"),
+  // up to 6 significant digits for longer fractions.
+  const s = Number(v.toPrecision(6));
+  const cents = s * 100;
+  if (Math.abs(cents - Math.round(cents)) < 1e-9 && Math.abs(s) < 1e15) return s.toFixed(2);
+  return String(s);
 }
 
 export function hex(addr: number | null | undefined): string {

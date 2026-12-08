@@ -67,13 +67,14 @@ export function CachePanel({ cache, memory, cycle }: { cache: CacheState; memory
   );
 }
 
-type ViewKind = 'bytes' | MemKind;
+/** 'bits' shows each byte in binary, one double (8 bytes) per row. */
+type ViewKind = 'bytes' | 'bits' | MemKind;
 
 export function MemoryPage() {
   const { sim, snap, prev, c } = useSimView();
   const config = useSim((s) => s.config);
   const select = useSim((s) => s.select);
-  const memory = useMemo(() => snap?.memory ?? createMemory(config.memorySize, config.initialMemory), [snap, config]);
+  const memory = useMemo(() => snap?.memory ?? createMemory(config.memorySize, config.initialMemory, config.randomMemory, config.memorySeed), [snap, config]);
   const cache = useMemo(() => snap?.cache ?? createCache(config.cache), [snap, config]);
   const [start, setStart] = useState(0);
   const [view, setView] = useState<ViewKind>('bytes');
@@ -99,9 +100,9 @@ export function MemoryPage() {
   }, [accesses, config]);
   const cacheEvents = (sim?.events ?? []).filter((e) => e.cycle <= c && (e.type === 'cache-hit' || e.type === 'cache-miss' || e.type === 'evict' || e.type === 'forward' || e.type === 'commit'));
 
-  const rowBytes = 16;
-  const rows = 16;
-  const step = view === 'bytes' ? 1 : MEM_WIDTH[view];
+  const rowBytes = view === 'bits' ? 8 : 16;
+  const rows = view === 'bits' ? 16 : 16;
+  const step = view === 'bytes' || view === 'bits' ? 1 : MEM_WIDTH[view];
 
   return (
     <div className="page">
@@ -169,7 +170,7 @@ export function MemoryPage() {
               <Search size={14} className="faint" />
               <input className="input mono" style={{ width: 110, height: 28 }} type="number" min={0} step={16} value={start} onChange={(e) => setStart(Math.max(0, Math.min(memory.length - rowBytes, Number(e.target.value) || 0)))} aria-label="Start address" />
               <div className="seg">
-                {(['bytes', 'word', 'dword', 'double'] as ViewKind[]).map((v) => (
+                {(['bytes', 'bits', 'word', 'dword', 'double'] as ViewKind[]).map((v) => (
                   <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v}</button>
                 ))}
               </div>
@@ -203,7 +204,10 @@ export function MemoryPage() {
                           if (prev && prev.memory[a + b] !== memory[a + b]) changed = true;
                           if (touched.has(a + b)) isTouched = true;
                         }
-                        const val = view === 'bytes' ? memory[a].toString(16).padStart(2, '0').toUpperCase() : fmtNum(loadValue(memory, a, view));
+                        const val =
+                          view === 'bytes' ? memory[a].toString(16).padStart(2, '0').toUpperCase()
+                          : view === 'bits' ? memory[a].toString(2).padStart(8, '0')
+                          : fmtNum(loadValue(memory, a, view));
                         return (
                           <td key={k} className={`num ${changed ? 'flash' : ''}`} style={{ color: isTouched ? 'var(--text)' : 'var(--text-3)', background: changed ? 'var(--green-soft)' : isTouched ? 'var(--accent-soft)' : undefined }}>
                             {val}

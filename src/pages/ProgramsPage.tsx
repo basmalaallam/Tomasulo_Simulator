@@ -49,13 +49,13 @@ export function ProgramsPage() {
                 <CheckCircle2 size={13} color="var(--green)" />
                 <span className="faint">Expected:</span>
                 {Object.entries(ex.expect.R ?? {}).map(([k, v]) => (
-                  <span key={`R${k}`} className="badge mono">R{k}={fmtNum(v)}</span>
+                  <span key={`R${k}`} className="badge mono">R{k}={fmtNum(BigInt(v))}</span>
                 ))}
                 {Object.entries(ex.expect.F ?? {}).map(([k, v]) => (
                   <span key={`F${k}`} className="badge mono">F{k}={fmtNum(v)}</span>
                 ))}
                 {(ex.expect.memory ?? []).map((m) => (
-                  <span key={`M${m.address}`} className="badge mono">[{m.address}]={fmtNum(m.value)}</span>
+                  <span key={`M${m.address}`} className="badge mono">[{m.address}]={fmtNum(m.kind === 'double' ? m.value : BigInt(m.value))}</span>
                 ))}
               </div>
               <div className="row" style={{ marginTop: 'auto' }}>

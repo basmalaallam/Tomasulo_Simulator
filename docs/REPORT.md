@@ -23,7 +23,8 @@ Only one architecture is active at a time; the user picks it before pressing Sta
 | Loops, RAW / WAR / WAW | §6, §8; tests C, G–I, O, Q, R, S |
 | ADD.D SUB.D MUL.D DIV.D, ADDI SUBI, LW LD L.D, SW SD S.D, BNE BEQ BNEZ BEQZ (no `.S`) | §5 |
 | Cache: user-set size, block size, hit latency, miss penalty; data accesses only; starts empty; miss = hit latency + miss penalty | §10 |
-| Memory starts with random values 1–10 | §10 |
+| Memory starts with 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 in bytes 0–79 (updated clarifications); memory shows binary, FP registers show decimals | §10 |
+| User can preload integer and FP registers | Configuration → initial register values |
 | Address clashes as in Lecture 13 (Part 2, slide 25) | §11 |
 | Two memory operations at the same time, always on different cache blocks | §10, §11; tests D, E, F, M |
 | Integer instructions and branches go through the integer stations | §7 |
@@ -63,7 +64,7 @@ TypeScript, React 19, Vite, Zustand; tests with Vitest. The engine (`src/engine`
 | `engine/types.ts` | Shared types |
 | `engine/isa.ts` | Opcode table, ALU and branch semantics |
 | `engine/parser/parser.ts` | Assembly parser with line-numbered errors |
-| `engine/memory/memory.ts` | Byte-addressable little-endian memory, seeded random initial values |
+| `engine/memory/memory.ts` | Byte-addressable little-endian memory, course initial values (or seeded random / zero) |
 | `engine/cache/cache.ts` | Fully associative LRU cache |
 | `engine/branchPredictor/predictor.ts` | One 2-bit counter |
 | `engine/tomasulo/tomasulo.ts` | Tomasulo engine |
@@ -114,7 +115,7 @@ As a result:
 Default configuration:
 * Latencies: ADD.D/SUB.D 2, MUL.D 10, DIV.D 40, integer 1, branch 1.
 * Cache: 64 B, 16-byte blocks, hit 1, miss penalty 10.
-* Registers: F4 = 2, F6 = 1. Memory: 1.5, 2.5, 3.5, 4.5 at addresses 0, 8, 16, 24.
+* Registers: F4 = 2, F6 = 1. Memory: the course values 4, 2, 3, 6 at addresses 0, 8, 16, 24.
 
 Measured Tomasulo timing (the "Mem" column is the cache access):
 
@@ -134,7 +135,7 @@ Measured Tomasulo timing (the "Mem" column is the cache access):
 
 * S.D #6 has the same address as L.D #3, which is still in its load buffer. So the store is not issued until the load has written its result in cycle 15 (WAR through memory, Lecture 13). Because issue is in order, everything behind it waits too.
 * The predictor starts at 11. It predicts the 3 loop-back branches correctly, then mispredicts the exit (11 → 10). The wrong-path `L.D` issued in cycle 52 is flushed in cycle 53 without ever executing.
-* Final state: R1 = R2 = 32, F0 = 4.5, F2 = 10, memory = 4, 6, 8, 10. 26 instructions complete in **63 cycles**.
+* Final state: R1 = R2 = 32, F0 = 6, F2 = 13, memory = 9, 5, 7, 13 (each X·2 + 1). 26 instructions complete in **63 cycles**.
 
 ## 7. Reservation stations and buffers
 
@@ -162,7 +163,7 @@ There is **one CDB**, so one result is broadcast per cycle. If several instructi
 ## 10. Cache and memory
 
 * **Memory** is a byte array (1024 bytes by default), little-endian.
-* **Initial memory:** memory starts with random values 1–10, one double per 8 bytes by default. Integer words or all-zero can be chosen instead. A seed (default 702) makes runs repeatable. Values set in Configuration or by an example overwrite the random ones.
+* **Initial memory (updated clarifications):** bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0. Each value is stored as its 8-byte IEEE-754 binary representation, little-endian (4.00 = bytes `00 00 00 00 00 00 10 40`). The *Cache & memory* page shows memory as bytes in hex or in binary (one double per row), and the FP register file shows decimal values (4.00). Seeded random values 1–10 or all-zero can still be chosen in Configuration. Values set in Configuration or by an example overwrite these.
 * **Cache:**
   * Fully associative with LRU replacement; starts empty; data accesses only.
   * Block number = ⌊address / block size⌋.
@@ -242,8 +243,9 @@ The engine is tested without the GUI (Vitest):
 | Suite | Tests | Covers |
 |---|---|---|
 | `parser.test.ts` | 13 | official example, labels, comments, `#`, negative/hex offsets, register checks, line-numbered errors, BNEZ/BEQZ, `.S` rejected, all 16 required instructions |
-| `memory-cache.test.ts` | 16 | byte layout, every width, range errors, overlap, random memory (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, every arrow of the lecture 2-bit predictor diagram |
+| `memory-cache.test.ts` | 16 | byte layout, every width, range errors, overlap, random memory option (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, every arrow of the lecture 2-bit predictor diagram |
 | `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
+| `clarifications.test.ts` | 15 | updated clarifications: memory starts with 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (exact bytes, both architectures), a store 3.00 → 6.00 writes the bytes of 6.00, FP registers display 4.00, preloaded R and F registers, one-branch loop with the loop index updated by an integer instruction, empty cache |
 | `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), exact 64-bit integers (LD/SD, ADDI/SUBI, wrap-around, LW/SW), input limits (parser, configuration) |
 
 Compliance tests:
@@ -262,7 +264,7 @@ Compliance tests:
 | M | A 1-line cache never serves two blocks at once |
 | N | Predictor = 11 at start, after reset, and in the other architecture |
 | O | Loop (R2 = 4): R1 = 4, 4 branches, 1 misprediction, final counter 10, wrong-path store does not change memory |
-| Q | Official example in both modes: R1 = R2 = 32, F0 = 4.5, F2 = 10, memory 4/6/8/10, 26 completed, 4 branches, 1 misprediction, counter 10 |
+| Q | Official example in both modes, on the course memory: R1 = R2 = 32, F0 = 6, F2 = 13, memory 9/5/7/13, 26 completed, 4 branches, 1 misprediction, counter 10 |
 | R | Lecture 13 loop (R1 = 80, F2 = 1.33, SUBI/BNEZ): 10 branches, 1 misprediction, every element multiplied by 1.33 |
 | S | Renaming tags, one CDB broadcast per cycle, WAR, full stations, latencies, flushes, error cases |
 | T | **Differential testing:** all 20 examples and 40 random programs (with loops and every instruction type) run in both modes. Final registers, all memory bytes and the instruction count must equal the sequential reference interpreter. |
@@ -280,7 +282,7 @@ At the end of each run:
 
 ## 16. Results
 
-Test run: **172 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
+Test run: **187 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
 Cycles for every built-in program with the default configuration, measured by the simulator:
 
@@ -338,4 +340,4 @@ Cycles for every built-in program with the default configuration, measured by th
 
 ## 19. Conclusion
 
-The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 172 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 187 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.

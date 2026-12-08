@@ -113,13 +113,14 @@ export function ConfigPage() {
             <label className="field">
               <span className="field-label">Initial memory contents</span>
               <select className="select" disabled={locked} value={config.randomMemory} onChange={(e) => updateConfig((c) => (c.randomMemory = e.target.value as typeof c.randomMemory))}>
+                <option value="course">Course values: bytes 0-79 = 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (doubles), rest 0</option>
                 <option value="double">Random 1-10 as doubles (one per 8 bytes, for L.D)</option>
                 <option value="word">Random 1-10 as 32-bit integers (one per 4 bytes, for LW)</option>
                 <option value="zero">All zero</option>
               </select>
-              <span className="field-help">Values in "Initial memory values" below override the random ones</span>
+              <span className="field-help">The updated clarifications require the course values. Values in "Initial memory values" below override them</span>
             </label>
-            <NumberField label="Random seed" value={config.memorySeed} disabled={locked || config.randomMemory === 'zero'} error={err('memorySeed')} help="Same seed = same memory (both architectures use it)" onChange={(v) => updateConfig((c) => (c.memorySeed = v))} />
+            <NumberField label="Random seed" value={config.memorySeed} disabled={locked || config.randomMemory === 'zero' || config.randomMemory === 'course'} error={err('memorySeed')} help="Same seed = same memory (both architectures use it)" onChange={(v) => updateConfig((c) => (c.memorySeed = v))} />
             <NumberField label="Memory size" value={config.memorySize} suffix="bytes" disabled={locked} error={err('memorySize')} onChange={(v) => updateConfig((c) => (c.memorySize = v))} />
             <NumberField label="Safety cycle limit" value={config.maxCycles} suffix="cycles" disabled={locked} error={err('maxCycles')} help="Stops runaway loops" onChange={(v) => updateConfig((c) => (c.maxCycles = v))} />
           </div>

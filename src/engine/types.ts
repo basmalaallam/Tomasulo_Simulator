@@ -91,12 +91,14 @@ export interface CacheConfig {
 }
 
 /**
- * How unspecified memory is filled before the run:
+ * How memory is filled before the run:
+ *  - 'course': the updated clarifications: bytes 0..79 hold the 10 doubles
+ *              4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each); the rest is 0
  *  - 'double': every 8-byte aligned slot holds a random double 1..10 (for L.D)
  *  - 'word':   every 4-byte aligned slot holds a random integer 1..10 (for LW)
  *  - 'zero':   all bytes are 0
  */
-export type RandomMemoryMode = 'double' | 'word' | 'zero';
+export type RandomMemoryMode = 'course' | 'double' | 'word' | 'zero';
 
 export interface SimConfig {
   latencies: Record<LatencyKey, number>;

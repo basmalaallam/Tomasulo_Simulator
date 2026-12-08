@@ -523,7 +523,7 @@ export class TomasuloEngine implements Simulator {
         break;
       case 'int':
         take(instr.src1, 'j');
-        entry.vk = instr.imm!;
+        entry.vk = BigInt(instr.imm!);
         break;
       case 'load':
         entry.vj = baseValue;

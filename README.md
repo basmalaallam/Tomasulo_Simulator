@@ -46,7 +46,7 @@ The latest full test output is saved in `docs/test-results.txt`.
 ## Using the simulator
 
 1. **Program editor:** type assembly, or click **Open .txt** to load a file. Ready-made files are in `examples/`. Errors are shown with line numbers.
-2. **Configuration:** set the instruction latencies, the station/buffer sizes, the queue size, the cache (size, block size, hit latency, miss penalty), the predictor's start state (11 by default, as required), how memory is first filled (random 1–10, with a seed) and initial register and memory values.
+2. **Configuration:** set the instruction latencies, the station/buffer sizes, the queue size, the cache (size, block size, hit latency, miss penalty), the predictor's start state (11 by default, as required), how memory is first filled (by default the course values from the updated clarifications: bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0) and initial register and memory values.
 3. **Simulator workspace:** pick **Tomasulo** or **Regular pipeline** and press **Start**. Then use **Next cycle** (→), **Previous cycle** (←), **Run/Pause** (Space), **To end**, or the cycle slider to jump to any earlier cycle. The default view is a **timing table** like the Tutorial 2 solutions (IF / ID / EX / A1.. / M1.. / D1.. / MEM / WB, `s` = stall). Click an instruction to see its dependencies, station, timing and cycle-by-cycle history.
 4. **Architecture state** and **Cache & memory:** full register files, every station and buffer, the queue, the CDB, the two memory ports, the predictor, the cache lines and a memory inspector.
 5. **Performance:** runs both modes on the same program and configuration and compares them.
@@ -75,7 +75,7 @@ src/
     isa.ts                opcode table, ALU and branch semantics
     config.ts             default configuration and validation
     parser/parser.ts      assembly parser and validation
-    memory/memory.ts      byte-addressable little-endian memory, random initial values
+    memory/memory.ts      byte-addressable little-endian memory, course initial values
     cache/cache.ts        fully associative LRU data cache
     branchPredictor/      one 2-bit predictor, lecture state diagram (starts at 11)
     tomasulo/tomasulo.ts  Tomasulo engine (issue / execute / write result)
@@ -103,7 +103,7 @@ GROUP_INFO.txt            team members template
 * **Memory ports:** at most two loads/stores use the cache at the same time, always on different cache blocks.
 * **Integers:** R registers are exact 64-bit integers (BigInt), as in MIPS64. Values typed by the user must be within ±(2⁵³ − 1); larger ones are rejected, never rounded.
 * **Branch predictor:** the 2-bit state diagram from the lecture (11 → 10 → 00 on two misses, 00 → 01 → 11 on two hits).
-* **Cache:** fully associative, LRU, write-through with write-allocate (no dirty lines, so the cache never disagrees with memory), starts empty. Hit = hit latency; miss = hit latency + miss penalty. Memory starts with random values 1–10 (seeded).
+* **Cache:** fully associative, LRU, write-through with write-allocate (no dirty lines, so the cache never disagrees with memory), starts empty. Hit = hit latency; miss = hit latency + miss penalty. Memory starts with the course values (bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0); the Cache & memory page shows each byte in hex or binary.
 * **Branches:** one 2-bit counter starting at 11, updated once per resolved branch. Instructions after an unresolved branch are issued but may not execute. On a misprediction they are flushed and the register status is restored from a checkpoint, so the wrong path never changes registers, memory or the cache.
 * **Regular pipeline:** IF-ID-EX-MEM-WB, in order, forwarding always on, pipelined INT / FP-ADD / FP-MUL / FP-DIV units (DIV.D included), one memory access at a time, one register write-back per cycle, branches resolved at the end of EX with an IF/ID flush.
 
