@@ -74,7 +74,16 @@ export function MemoryPage() {
   const { sim, snap, prev, c } = useSimView();
   const config = useSim((s) => s.config);
   const select = useSim((s) => s.select);
-  const memory = useMemo(() => snap?.memory ?? createMemory(config.memorySize, config.initialMemory, config.randomMemory, config.memorySeed), [snap, config]);
+  // Before Start the page previews the initial memory. An invalid configuration
+  // (e.g. course values with less than 80 bytes) is shown as an error, not as a partial image.
+  const { memory, previewError } = useMemo(() => {
+    if (snap) return { memory: snap.memory, previewError: null };
+    try {
+      return { memory: createMemory(config.memorySize, config.initialMemory, config.randomMemory, config.memorySeed), previewError: null };
+    } catch (e) {
+      return { memory: new Uint8Array(0), previewError: e instanceof Error ? e.message : String(e) };
+    }
+  }, [snap, config]);
   const cache = useMemo(() => snap?.cache ?? createCache(config.cache), [snap, config]);
   const [start, setStart] = useState(0);
   const [view, setView] = useState<ViewKind>('bytes');
@@ -115,6 +124,7 @@ export function MemoryPage() {
       <div className="stack">
         {sim && <ControlBar />}
         {!sim && <div className="callout info"><Database size={15} /> No simulation loaded: showing the initial memory image and the empty cache.</div>}
+        {previewError && <div className="callout err"><Database size={15} /> Invalid memory configuration: {previewError}</div>}
         <CachePanel cache={cache} memory={memory} cycle={c} />
 
         <div className="grid cols-2" style={{ alignItems: 'start' }}>

@@ -1,4 +1,5 @@
 import type { LatencyKey, SimConfig, StationGroup } from './types';
+import { COURSE_MEMORY_BYTES } from './memory/memory';
 
 export const DEFAULT_CONFIG: SimConfig = {
   latencies: {
@@ -63,6 +64,10 @@ export function validateConfig(c: SimConfig): ConfigIssue[] {
   range('maxCycles', c.maxCycles, LIMITS.maxCycles, 'Cycle limit');
   range('memorySeed', c.memorySeed, LIMITS.seed, 'Random seed');
   if (!['course', 'double', 'word', 'zero'].includes(c.randomMemory)) issues.push({ field: 'randomMemory', message: 'Unknown memory fill mode' });
+  // The course values fill bytes 0..79, so course mode needs at least 80 bytes of memory.
+  if (c.randomMemory === 'course' && isInt(c.memorySize) && c.memorySize < COURSE_MEMORY_BYTES) {
+    issues.push({ field: 'memorySize', message: `Course memory needs at least ${COURSE_MEMORY_BYTES} bytes (10 doubles); choose a larger memory size or another fill mode` });
+  }
   if (isInt(c.cache.blockSize) && !isPow2(c.cache.blockSize)) {
     issues.push({ field: 'cache.blockSize', message: 'Block size must be a power of two (1, 2, 4, 8, 16, ...)' });
   }

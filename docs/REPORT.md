@@ -72,6 +72,7 @@ TypeScript, React 19, Vite, Zustand; tests with Vitest. The engine (`src/engine`
 | `engine/simulator.ts` | `createSimulator(mode, program, config)` and run helpers |
 | `data/programs.ts` | 20 built-in programs with expected results |
 | `store/simStore.ts` | GUI state and a snapshot of every cycle |
+| `store/migrate.ts` | Upgrades settings saved in the browser by older versions |
 | `tests/reference.ts` | Plain sequential interpreter used to check both engines |
 
 Both engines implement the same interface: `step()`, `snapshot()`, `stats()`, plus the list of dynamic instructions and an event log. After each step the GUI saves a copy of the state, so the user can go back to any earlier cycle. Every value on screen comes from the engine.
@@ -164,6 +165,7 @@ There is **one CDB**, so one result is broadcast per cycle. If several instructi
 
 * **Memory** is a byte array (1024 bytes by default), little-endian.
 * **Initial memory (updated clarifications):** bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0. Each value is stored as its 8-byte IEEE-754 binary representation, little-endian (4.00 = bytes `00 00 00 00 00 00 10 40`). The *Cache & memory* page shows memory as bytes in hex or in binary (one double per row), and the FP register file shows decimal values (4.00). Seeded random values 1–10 or all-zero can still be chosen in Configuration. Values set in Configuration or by an example overwrite these.
+* **Memory size:** at least 64 bytes. With the course values the memory must have **at least 80 bytes** (10 doubles); a smaller size is rejected by the configuration check with a clear message, and `createMemory` itself refuses to build a partial course image, so no entry path can silently drop values. The other fill modes still accept 64 bytes.
 * **Cache:**
   * Fully associative with LRU replacement; starts empty; data accesses only.
   * Block number = ⌊address / block size⌋.
@@ -246,6 +248,7 @@ The engine is tested without the GUI (Vitest):
 | `memory-cache.test.ts` | 16 | byte layout, every width, range errors, overlap, random memory option (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, every arrow of the lecture 2-bit predictor diagram |
 | `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
 | `clarifications.test.ts` | 15 | updated clarifications: memory starts with 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (exact bytes, both architectures), a store 3.00 → 6.00 writes the bytes of 6.00, FP registers display 4.00, preloaded R and F registers, one-branch loop with the loop index updated by an integer instruction, empty cache |
+| `setup-bugs.test.ts` | 19 | course memory size (64 and 79 bytes rejected, 80 and 1024 accepted, other modes keep 64, every entry path refuses a partial image); saved-settings migration (fresh defaults, obsolete official preset from versions 2 and 3, custom values kept, idempotent, input not modified) |
 | `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), exact 64-bit integers (LD/SD, ADDI/SUBI, wrap-around, LW/SW), input limits (parser, configuration) |
 
 Compliance tests:
@@ -282,7 +285,7 @@ At the end of each run:
 
 ## 16. Results
 
-Test run: **187 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
+Test run: **206 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
 Cycles for every built-in program with the default configuration, measured by the simulator:
 
@@ -330,14 +333,16 @@ Cycles for every built-in program with the default configuration, measured by th
 | Pipeline WB conflicts | Only one register write per cycle; the younger instruction waits in MEM (shown as a stall) |
 | Integers | R registers are **exact 64-bit two's-complement integers** (JavaScript BigInt), as in MIPS64 (Lectures 1–3, slide 25). LD/SD copy all 64 bits exactly; LW sign-extends 32 bits to 64; SW stores the low 32 bits; ADDI/SUBI wrap around at 64 bits like the hardware. Values typed by the user (immediates, offsets, initial registers and memory in Configuration) must be within ±(2⁵³ − 1) and are rejected with an error otherwise, never rounded. |
 | Safety | The run stops after a cycle limit (default 5000) with a message |
+| Saved settings | The GUI saves its settings in the browser (version 4). On load, `store/migrate.ts` upgrades older saves step by step: v1 → defaults; v2 → course memory; v3 → the obsolete official preset (X = 1.5, 2.5, 3.5, 4.5 at 0, 8, 16, 24) is removed so the official example uses the course memory. Other settings and custom memory values are kept, and running the migration twice gives the same result. |
 
 ## 18. Limitations
 
 * No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.
 * The cache stores tags only and reads data from memory, which gives the same result under write-through. Write-back is not offered.
 * Integer registers are full 64-bit, but values the user *types* (immediates, offsets, Configuration values) are limited to ±(2⁵³ − 1); larger values are rejected. A larger value can still be placed in memory as two 32-bit words and loaded with LD. ADDI/SUBI overflow wraps around instead of raising an exception.
+* The saved-settings migration recognises the obsolete official preset only by its exact four values (1.5, 2.5, 3.5, 4.5 as doubles at 0, 8, 16, 24). A user who typed exactly those four values on purpose in an older version will see them replaced by the course memory once.
 * The GUI keeps a snapshot of every cycle in memory. This is fine for course-sized programs and the 5000-cycle limit.
 
 ## 19. Conclusion
 
-The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 187 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 206 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.

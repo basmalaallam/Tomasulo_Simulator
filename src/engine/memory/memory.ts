@@ -25,6 +25,9 @@ export function seededRandom(seed: number): () => number {
 /** Updated project clarifications: the first 80 bytes hold these 10 doubles (8 bytes each). */
 export const COURSE_MEMORY = [4, 2, 3, 6, 5, 10, 7, 8, 9, 9];
 
+/** Bytes needed to hold all the course doubles (10 x 8 = 80). */
+export const COURSE_MEMORY_BYTES = COURSE_MEMORY.length * 8;
+
 /**
  * Creates the memory:
  *  - 'course': bytes 0..79 = the 10 doubles of COURSE_MEMORY, the rest 0
@@ -35,9 +38,11 @@ export const COURSE_MEMORY = [4, 2, 3, 6, 5, 10, 7, 8, 9, 9];
 export function createMemory(size: number, init: MemInit[] = [], mode: RandomMemoryMode = 'zero', seed = 1): Uint8Array {
   const mem = new Uint8Array(size);
   if (mode === 'course') {
-    COURSE_MEMORY.forEach((v, i) => {
-      if ((i + 1) * 8 <= size) writeValue(mem, i * 8, 'double', v);
-    });
+    // Never build a partial course image: a smaller memory is a configuration error.
+    if (size < COURSE_MEMORY_BYTES) {
+      throw new SimulationError(`Course memory needs at least ${COURSE_MEMORY_BYTES} bytes (10 doubles); memory size is ${size}`);
+    }
+    COURSE_MEMORY.forEach((v, i) => writeValue(mem, i * 8, 'double', v));
   } else if (mode !== 'zero') {
     const rand = seededRandom(seed);
     const step = mode === 'double' ? 8 : 4;

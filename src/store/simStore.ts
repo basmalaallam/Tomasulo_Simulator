@@ -4,6 +4,7 @@ import { configForExample, EXAMPLES } from '../data/programs';
 import { cloneConfig, DEFAULT_CONFIG, validateConfig } from '../engine/config';
 import { parseProgram } from '../engine/parser/parser';
 import { createSimulator, runToEnd } from '../engine/simulator';
+import { migratePersisted, PERSIST_VERSION } from './migrate';
 import type { DynInst, SimConfig, SimMode, SimStats, Simulator, Snapshot } from '../engine/types';
 
 export type PageId = 'workspace' | 'editor' | 'architecture' | 'memory' | 'compare' | 'programs' | 'config' | 'docs';
@@ -284,16 +285,9 @@ export const useSim = create<StoreState>()(
     }),
     {
       name: 'tomasulo-studio',
-      // Version 2: new configuration format (predictor starts at 11, random memory,
-      // no CDB/forwarding options). Older saved settings are replaced by the defaults.
-      // Version 3: updated clarifications - memory starts with the course values.
-      version: 3,
-      migrate: (persisted, version) => {
-        const p = persisted as Partial<StoreState>;
-        if (version < 2) return { ...p, config: cloneConfig(DEFAULT_CONFIG), source: p.source, activeExampleId: null } as StoreState;
-        if (version < 3 && p.config) p.config = { ...p.config, randomMemory: 'course' };
-        return p as StoreState;
-      },
+      // Saved settings are upgraded by migratePersisted (see store/migrate.ts for each version).
+      version: PERSIST_VERSION,
+      migrate: (persisted, version) => migratePersisted(persisted, version) as unknown as StoreState,
       partialize: (s) => ({
         theme: s.theme,
         source: s.source,

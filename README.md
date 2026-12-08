@@ -46,7 +46,7 @@ The latest full test output is saved in `docs/test-results.txt`.
 ## Using the simulator
 
 1. **Program editor:** type assembly, or click **Open .txt** to load a file. Ready-made files are in `examples/`. Errors are shown with line numbers.
-2. **Configuration:** set the instruction latencies, the station/buffer sizes, the queue size, the cache (size, block size, hit latency, miss penalty), the predictor's start state (11 by default, as required), how memory is first filled (by default the course values from the updated clarifications: bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0) and initial register and memory values.
+2. **Configuration:** set the instruction latencies, the station/buffer sizes, the queue size, the cache (size, block size, hit latency, miss penalty), the predictor's start state (11 by default, as required), how memory is first filled (by default the course values from the updated clarifications: bytes 0–79 hold the 10 doubles 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (8 bytes each), the rest is 0; this needs a memory of at least 80 bytes, smaller sizes are rejected) and initial register and memory values. Settings are saved in the browser; saves from older versions are upgraded automatically (`src/store/migrate.ts`).
 3. **Simulator workspace:** pick **Tomasulo** or **Regular pipeline** and press **Start**. Then use **Next cycle** (→), **Previous cycle** (←), **Run/Pause** (Space), **To end**, or the cycle slider to jump to any earlier cycle. The default view is a **timing table** like the Tutorial 2 solutions (IF / ID / EX / A1.. / M1.. / D1.. / MEM / WB, `s` = stall). Click an instruction to see its dependencies, station, timing and cycle-by-cycle history.
 4. **Architecture state** and **Cache & memory:** full register files, every station and buffer, the queue, the CDB, the two memory ports, the predictor, the cache lines and a memory inspector.
 5. **Performance:** runs both modes on the same program and configuration and compares them.
@@ -83,11 +83,13 @@ src/
     simulator.ts          factory and run helpers
   data/programs.ts        20 built-in test programs and their expected results
   store/simStore.ts       Zustand store: simulation, cycle snapshots, UI state
+  store/migrate.ts        upgrades settings saved by older versions
   hooks/useSimView.ts     the state of the cycle being viewed
   components/             layout, editor, simulation panels, common UI
   pages/                  workspace, editor, config, architecture, memory, compare, programs, docs
   styles/global.css       design system (dark and light themes)
 tests/                    Vitest suites: parser, memory/cache/predictor, compliance tests A-T,
+                          clarifications, audit scenarios, setup bugs (memory size, migration),
                           reference.ts = sequential interpreter used for differential testing
 examples/                 sample .txt programs
 docs/REPORT.md            project report
