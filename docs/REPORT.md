@@ -335,6 +335,10 @@ Cycles for every built-in program with the default configuration, measured by th
 | Safety | The run stops after a cycle limit (default 5000) with a message |
 | Saved settings | The GUI saves its settings in the browser (version 4). On load, `store/migrate.ts` upgrades older saves step by step: v1 → defaults; v2 → course memory; v3 → the obsolete official preset (X = 1.5, 2.5, 3.5, 4.5 at 0, 8, 16, 24) is removed so the official example uses the course memory. This happens only when the save is the unedited official example (it is the selected example and its program text is the official code); a custom program that uses the same four values keeps them. Other settings and custom memory values are kept, and running the migration twice gives the same result. |
 
+### Java version
+
+`java/` contains a port of the simulator to plain Java with a Swing GUI (same classes and method names as the TypeScript files). `npm run java:scenarios` records 1579 inputs (every simulation, parse and configuration check of the 210 TypeScript tests, all 20 examples in both modes with 16 configurations each, 150 random programs) with a SHA-256 of the full per-cycle TypeScript trace. The Java tests (`java/test.bat`) rebuild the same trace and all 1579 match, plus 257 readable engine checks pass. Deliberately changing one predictor arrow made 26 scenarios fail, and changing the cache LRU tie-break made 8 fail, so the comparison does detect differences. The Java GUI does not save settings between runs and recomputes earlier cycles by re-running from cycle 0 instead of keeping snapshots.
+
 ## 18. Limitations
 
 * No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.

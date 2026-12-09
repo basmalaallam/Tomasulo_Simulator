@@ -110,3 +110,11 @@ GROUP_INFO.txt            team members template
 * **Regular pipeline:** IF-ID-EX-MEM-WB, in order, forwarding always on, pipelined INT / FP-ADD / FP-MUL / FP-DIV units (DIV.D included), one memory access at a time, one register write-back per cycle, branches resolved at the end of EX with an IF/ID flush.
 
 The full explanation is in `docs/REPORT.md`.
+
+## Java version
+
+The `java/` folder holds the same simulator in plain Java with a Swing window
+(no libraries, Java 17+). It gives exactly the same results: 1579 of 1579
+recorded scenarios match the TypeScript version cycle by cycle. On Windows:
+`javaun.bat` opens the window and `java	est.bat` runs the Java tests.
+See `java/README.md`.

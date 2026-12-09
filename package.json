@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "java:scenarios": "node -e \"require('fs').rmSync('tools/java-check/recorded-inputs.jsonl',{force:true})\" && vitest run -c tools/java-check/vitest.record.config.ts && vitest run -c tools/java-check/vitest.export.config.ts"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",
