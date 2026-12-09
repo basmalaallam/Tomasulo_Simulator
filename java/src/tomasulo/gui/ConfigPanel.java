@@ -1,7 +1,6 @@
 package tomasulo.gui;
 
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
@@ -12,15 +11,13 @@ import java.util.List;
 import java.util.Map;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.DefaultCellEditor;
-import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
 
@@ -30,7 +27,7 @@ import tomasulo.SimConfig;
 /**
  * Configuration page: latencies, station counts, queue, cache, memory fill,
  * predictor start state, cycle limit, initial registers and memory values.
- * Press "Apply" to use the values; problems are listed at the bottom.
+ * Press "Apply" to use the values; problems are listed under the buttons.
  */
 class ConfigPanel extends JPanel {
     private final Main app;
@@ -39,28 +36,29 @@ class ConfigPanel extends JPanel {
     private final JComboBox<String> predictor = new JComboBox<>(new String[] {"00 (Strongly Not Taken)", "01 (Weakly Not Taken)", "10 (Weakly Taken)", "11 (Strongly Taken)"});
     private final DefaultTableModel regModel = new DefaultTableModel(new String[] {"Register (e.g. F4, R1)", "Value"}, 0);
     private final DefaultTableModel memModel = new DefaultTableModel(new String[] {"Address", "Type", "Value"}, 0);
-    private final JTextArea problems = new JTextArea(4, 40);
-    private final JButton apply = new JButton("Apply");
-    private final JLabel lockNote = new JLabel();
+    private final JLabel problems = Ui.label("", Ui.UI, Ui.TEXT);
+    private final Ui.Btn apply = new Ui.Btn("Apply", true);
+    private final JLabel lockNote = Ui.label("", Ui.SMALL, Ui.AMBER);
     private final JTable regs;
     private final JTable mem;
 
     ConfigPanel(Main app) {
         super(new BorderLayout());
         this.app = app;
+        setOpaque(false);
 
-        JPanel lat = grid("Latencies (cycles)");
+        JPanel lat = form();
         for (String k : Isa.LATENCY_KEYS) addField(lat, "lat." + k, Isa.latencyLabel(k));
-        addNote(lat, "Loads/stores: the cache time (hit latency, + miss penalty on a miss).");
-        JPanel st = grid("Reservation stations / buffers");
+        addNote(lat, "Loads/stores use the cache time (hit latency, + miss penalty on a miss).");
+        JPanel st = form();
         for (String g : Isa.GROUPS) addField(st, "st." + g, Isa.groupLabel(g));
         addField(st, "queue", "Instruction queue size");
-        JPanel cache = grid("Data cache (fully associative, LRU, write-through)");
+        JPanel cache = form();
         addField(cache, "cacheSize", "Cache size (bytes)");
         addField(cache, "blockSize", "Block size (bytes, power of 2)");
         addField(cache, "hitLatency", "Hit latency (cycles)");
         addField(cache, "missPenalty", "Miss penalty (cycles)");
-        JPanel other = grid("Memory, predictor, safety");
+        JPanel other = form();
         addField(other, "memorySize", "Memory size (bytes)");
         addRow(other, "Initial memory", fill);
         addField(other, "memorySeed", "Random seed (double/word fill)");
@@ -68,66 +66,73 @@ class ConfigPanel extends JPanel {
         addField(other, "maxCycles", "Cycle limit");
         addNote(other, "course = bytes 0-79 hold 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (needs at least 80 bytes).");
 
-        JPanel forms = new JPanel(new GridLayout(2, 2, 10, 10));
-        forms.add(lat);
-        forms.add(st);
-        forms.add(cache);
-        forms.add(other);
+        JPanel forms = new JPanel(new GridLayout(2, 2, 14, 14));
+        forms.setOpaque(false);
+        forms.add(Ui.card("Latencies", "cycles", lat, true));
+        forms.add(Ui.card("Reservation stations & buffers", null, st, true));
+        forms.add(Ui.card("Data cache", "fully associative · LRU · write-through", cache, true));
+        forms.add(Ui.card("Memory, predictor, safety", null, other, true));
 
         regs = new JTable(regModel);
         mem = new JTable(memModel);
+        for (JTable t : new JTable[] {regs, mem}) {
+            Ui.style(t);
+            Ui.mono(t, 0, 1, 2);
+        }
         mem.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(new JComboBox<>(new String[] {"double", "word", "dword", "byte"})));
-        JPanel tables = new JPanel(new GridLayout(1, 2, 10, 0));
+        JPanel tables = new JPanel(new GridLayout(1, 2, 14, 0));
+        tables.setOpaque(false);
         tables.add(editableTable("Initial registers", regs, regModel, new Object[] {"F0", "0"}));
-        tables.add(editableTable("Initial memory values (override the fill)", mem, memModel, new Object[] {"0", "double", "0"}));
-
-        JPanel center = new JPanel(new BorderLayout(10, 10));
-        center.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        center.add(forms, BorderLayout.NORTH);
-        center.add(tables, BorderLayout.CENTER);
+        tables.add(editableTable("Initial memory values", mem, memModel, new Object[] {"0", "double", "0"}));
 
         apply.addActionListener(e -> applyChanges());
-        JButton defaults = new JButton("Reset to defaults");
+        Ui.Btn defaults = new Ui.Btn("Reset to defaults", false);
         defaults.addActionListener(e -> {
             app.config = new SimConfig();
             loadFromConfig();
             applyChanges();
         });
-        problems.setEditable(false);
-        problems.setLineWrap(true);
-        JPanel bottom = new JPanel(new BorderLayout());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JPanel buttons = Ui.row(8);
         buttons.add(apply);
         buttons.add(defaults);
         buttons.add(lockNote);
-        bottom.add(buttons, BorderLayout.NORTH);
-        bottom.add(new JScrollPane(problems), BorderLayout.CENTER);
+        problems.setOpaque(true);
+        problems.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        add(new JScrollPane(center), BorderLayout.CENTER);
-        add(bottom, BorderLayout.SOUTH);
+        JPanel content = Ui.column();
+        content.add(buttons);
+        content.add(Box.createVerticalStrut(10));
+        content.add(problems);
+        content.add(Box.createVerticalStrut(14));
+        content.add(forms);
+        content.add(Box.createVerticalStrut(14));
+        content.add(tables);
+        add(Ui.page("Configuration", "Latencies, station counts, cache and memory. Press Apply to use the values (Reset the simulation first if one is loaded).", content), BorderLayout.CENTER);
         loadFromConfig();
     }
 
-    private static JPanel grid(String title) {
+    private static JPanel form() {
         JPanel p = new JPanel(new GridBagLayout());
-        p.setBorder(BorderFactory.createTitledBorder(title));
+        p.setOpaque(false);
         return p;
     }
 
     private void addRow(JPanel p, String label, JComponent c) {
         GridBagConstraints g = new GridBagConstraints();
         g.gridy = p.getComponentCount() / 2;
-        g.insets = new Insets(2, 6, 2, 16);
+        g.insets = new Insets(3, 0, 3, 16);
         g.anchor = GridBagConstraints.WEST;
-        p.add(new JLabel(label + " "), g);
+        p.add(Ui.label(label, Ui.BOLD.deriveFont(12f), Ui.TEXT2), g);
         g.gridx = 1;
         g.fill = GridBagConstraints.HORIZONTAL;
         g.weightx = 1;
+        g.insets = new Insets(3, 0, 3, 0);
         p.add(c, g);
     }
 
     private void addField(JPanel p, String key, String label) {
         JTextField f = new JTextField(8);
+        f.setFont(Ui.MONO);
         fields.put(key, f);
         addRow(p, label, f);
     }
@@ -137,29 +142,24 @@ class ConfigPanel extends JPanel {
         g.gridy = 100;
         g.gridwidth = 2;
         g.anchor = GridBagConstraints.WEST;
-        g.insets = new Insets(4, 6, 2, 6);
-        JLabel l = new JLabel(text);
-        l.setFont(l.getFont().deriveFont(11f));
-        p.add(l, g);
+        g.insets = new Insets(6, 0, 2, 0);
+        p.add(Ui.label(text, Ui.SMALL, Ui.TEXT3), g);
         p.add(new JLabel(), g); // keeps the row count even for addRow
     }
 
-    private JPanel editableTable(String title, JTable t, DefaultTableModel m, Object[] newRow) {
-        JButton add = new JButton("Add");
+    private JComponent editableTable(String title, JTable t, DefaultTableModel m, Object[] newRow) {
+        Ui.Btn add = new Ui.Btn("Add", false);
         add.addActionListener(e -> m.addRow(newRow.clone()));
-        JButton remove = new JButton("Remove selected");
+        Ui.Btn remove = new Ui.Btn("Remove selected", false);
         remove.addActionListener(e -> {
             if (t.isEditing()) t.getCellEditor().stopCellEditing();
             int r = t.getSelectedRow();
             if (r >= 0) m.removeRow(r);
         });
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        bar.add(add);
-        bar.add(remove);
-        JPanel p = Ui.section(title, t);
-        p.add(bar, BorderLayout.SOUTH);
-        p.setPreferredSize(Ui.size(400, 220));
-        return p;
+        Ui.Card card = Ui.card(title, "double-click a cell to edit", Ui.scrollTable(t, 210), false);
+        card.actions.add(add);
+        card.actions.add(remove);
+        return card;
     }
 
     /** Shows the values of app.config in the form. */
@@ -265,15 +265,21 @@ class ConfigPanel extends JPanel {
         }
     }
 
+    /** A green "valid" line, or a red box listing the problems. */
     private void showProblems(List<String> errors) {
-        if (errors.isEmpty()) problems.setText("✔ The configuration is valid.");
-        else problems.setText("Problems (the simulation cannot start until they are fixed):\n• " + String.join("\n• ", errors));
+        if (errors.isEmpty()) {
+            problems.setText("●  The configuration is valid.");
+            problems.setBackground(Ui.soft(Ui.GREEN));
+        } else {
+            problems.setText("<html><b>Problems (the simulation cannot start until they are fixed):</b><br>• " + String.join("<br>• ", errors) + "</html>");
+            problems.setBackground(Ui.soft(Ui.RED));
+        }
     }
 
     /** The configuration cannot be changed while a simulation is loaded. */
     void refreshLock() {
         boolean locked = app.sim != null;
         apply.setEnabled(!locked);
-        lockNote.setText(locked ? "  A simulation is loaded: press Reset on the Simulation page to change the configuration." : "");
+        lockNote.setText(locked ? "  A simulation is loaded: press Reset in the workspace to change the configuration." : "");
     }
 }

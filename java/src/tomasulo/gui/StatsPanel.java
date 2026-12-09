@@ -1,15 +1,13 @@
 package tomasulo.gui;
 
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import javax.swing.JButton;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JSplitPane;
 import javax.swing.JTable;
 
 import tomasulo.Parser;
@@ -20,19 +18,37 @@ class StatsPanel extends JPanel {
     private final Main app;
     private final JTable current = Ui.table("Metric", "Value");
     private final JTable compare = Ui.table("Metric", "Tomasulo", "Regular pipeline");
+    private final Ui.Card currentCard = new Ui.Card("Current simulation", "");
 
     StatsPanel(Main app) {
         super(new BorderLayout());
         this.app = app;
-        JButton run = new JButton("Compare Tomasulo and the regular pipeline on this program");
+        setOpaque(false);
+        for (JTable t : new JTable[] {current, compare}) {
+            Ui.mono(t, 1, 2);
+            Ui.cellStyle(t, (cell, table, row, col, text) -> {
+                if (col == 0) cell.setForeground(text.startsWith("   ") ? Ui.TEXT3 : Ui.TEXT2);
+                if (col == 1 && table == compare) cell.setForeground(Ui.ACCENT);
+                if (col == 2) cell.setForeground(new java.awt.Color(0xd0679f));
+            });
+        }
+        currentCard.body(Ui.flush(current), false);
+        Ui.Btn run = new Ui.Btn("Compare on this program", true);
         run.addActionListener(e -> compare());
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        bar.add(run);
-        JPanel right = Ui.section("Comparison (both modes run to the end with the current configuration)", compare);
-        right.add(bar, BorderLayout.NORTH);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, Ui.section("Current simulation (up to the shown cycle)", current), right);
-        split.setResizeWeight(0.45);
-        add(split, BorderLayout.CENTER);
+        Ui.Card compareCard = Ui.card("Tomasulo vs. regular pipeline", "both run to the end with the current configuration", Ui.flush(compare), false);
+        compareCard.actions.add(run);
+
+        JPanel grid = new JPanel(new GridLayout(1, 2, 14, 0));
+        grid.setOpaque(false);
+        JPanel l = new JPanel(new BorderLayout());
+        l.setOpaque(false);
+        l.add(currentCard, BorderLayout.NORTH);
+        JPanel r = new JPanel(new BorderLayout());
+        r.setOpaque(false);
+        r.add(compareCard, BorderLayout.NORTH);
+        grid.add(l);
+        grid.add(r);
+        add(Ui.page("Performance", "Cycles, CPI, stalls, cache and branch statistics, and a comparison of the two execution modes.", grid), BorderLayout.CENTER);
     }
 
     private static List<String[]> metrics(Simulator.Stats s) {
@@ -60,8 +76,9 @@ class StatsPanel extends JPanel {
     void refresh() {
         List<Object[]> rows = new ArrayList<>();
         if (app.sim != null) for (String[] r : metrics(app.sim.stats())) rows.add(r);
-        else rows.add(new Object[] {"No simulation loaded", "press Start on the Simulation page"});
+        else rows.add(new Object[] {"No simulation loaded", "press Start in the workspace"});
         Ui.setRows(current, rows);
+        currentCard.sub.setText(app.sim == null ? "" : (app.mode.equals("tomasulo") ? "Tomasulo" : "regular pipeline") + " · up to cycle " + app.sim.cycle);
     }
 
     private void compare() {

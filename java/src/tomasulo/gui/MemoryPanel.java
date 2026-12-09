@@ -1,17 +1,17 @@
 package tomasulo.gui;
 
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
+import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.swing.Box;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
-import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.table.DefaultTableModel;
 
 import tomasulo.Cache;
 import tomasulo.Format;
@@ -25,29 +25,47 @@ class MemoryPanel extends JPanel {
     private final Main app;
     private final JTable cacheTable = Ui.table("Line", "Valid", "Block", "Address range", "Loaded", "Last used", "Hits", "Last access", "Filling until");
     private final JTable memTable = Ui.table("Address");
-    private final JLabel cacheSummary = new JLabel();
-    private final JLabel memNote = new JLabel();
+    private final Ui.Card cacheCard = new Ui.Card("Data cache", "");
+    private final Ui.Card memCard = new Ui.Card("Main memory", "");
     private final JComboBox<String> view = new JComboBox<>(new String[] {"bytes (hex)", "bits (binary, 8 bytes per row)", "double", "dword", "word"});
     private final JSpinner start = new JSpinner(new SpinnerNumberModel(0, 0, 1 << 20, 16));
 
     MemoryPanel(Main app) {
         super(new BorderLayout());
         this.app = app;
+        setOpaque(false);
         view.addActionListener(e -> refresh());
         start.addChangeListener(e -> refresh());
-        JPanel cachePanel = Ui.section("Data cache", cacheTable);
-        cachePanel.add(cacheSummary, BorderLayout.SOUTH);
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        bar.add(new JLabel("Show as:"));
-        bar.add(view);
-        bar.add(new JLabel("  from address:"));
-        bar.add(start);
-        bar.add(memNote);
-        JPanel memPanel = Ui.section("Main memory (byte addressable, little-endian)", memTable);
-        memPanel.add(bar, BorderLayout.SOUTH);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, cachePanel, memPanel);
-        split.setResizeWeight(0.4);
-        add(split, BorderLayout.CENTER);
+        start.setPreferredSize(new Dimension(90, 30));
+        Ui.mono(cacheTable, 0, 2, 3, 4, 5, 6);
+        Ui.cellStyle(cacheTable, (cell, t, row, col, text) -> {
+            boolean valid = "yes".equals(String.valueOf(t.getValueAt(row, 1)));
+            if (!valid) cell.setForeground(Ui.TEXT3);
+            else if (col == 1) Ui.dot(cell, Ui.GREEN);
+            else if (col == 7) cell.setForeground(text.startsWith("hit") ? Ui.GREEN : Ui.AMBER);
+            else if (col == 8 && !text.isEmpty()) cell.setForeground(Ui.ORANGE);
+        });
+        cacheCard.body(Ui.flush(cacheTable), false);
+
+        Ui.cellStyle(memTable, (cell, t, row, col, text) -> {
+            cell.setFont(Ui.MONO);
+            if (col == 0) cell.setForeground(Ui.TEXT3);
+            else if (text.equals("00") || text.equals("00000000") || text.equals("0") || text.equals("0.00")) cell.setForeground(Ui.TEXT3);
+            else cell.setForeground(Ui.ACCENT);
+        });
+        memTable.setRowHeight(26);
+        memCard.actions.add(Ui.label("Show as", Ui.SMALL, Ui.TEXT3));
+        memCard.actions.add(view);
+        memCard.actions.add(Box.createHorizontalStrut(6));
+        memCard.actions.add(Ui.label("from address", Ui.SMALL, Ui.TEXT3));
+        memCard.actions.add(start);
+        memCard.body(Ui.scrollTable(memTable, 600), false);
+
+        JPanel content = Ui.column();
+        content.add(cacheCard);
+        content.add(Box.createVerticalStrut(14));
+        content.add(memCard);
+        add(Ui.page("Cache & memory", "Fully associative LRU cache, write-through with write-allocate. Memory is byte addressable and little-endian.", content), BorderLayout.CENTER);
     }
 
     void refresh() {
@@ -79,7 +97,7 @@ class MemoryPanel extends JPanel {
                     l.valid ? l.hits : "", l.lastAccess == null ? "" : l.lastAccess + " (cycle " + l.lastAccessCycle + ")",
                     l.valid && l.readyCycle >= now ? "cycle " + l.readyCycle : ""});
             }
-            cacheSummary.setText(String.format("  %d lines of %d bytes · accesses %d · hits %d · misses %d · evictions %d", cache.numLines, bs,
+            cacheCard.sub.setText(String.format("%d lines of %d bytes · %d accesses · %d hits · %d misses · %d evictions", cache.numLines, bs,
                     cache.accesses, cache.hits, cache.misses, cache.evictions));
         }
         Ui.setRows(cacheTable, rows);
@@ -98,7 +116,7 @@ class MemoryPanel extends JPanel {
             int base = from + r * perRow;
             if (base >= memory.length) break;
             Object[] row = new Object[cols.size()];
-            row[0] = base + " (" + Format.hex(base) + ")";
+            row[0] = base + "  " + Format.hex(base);
             int c = 1;
             for (int k = 0; k < perRow; k += step, c++) {
                 int a = base + k;
@@ -109,9 +127,10 @@ class MemoryPanel extends JPanel {
             }
             mrows.add(row);
         }
-        ((javax.swing.table.DefaultTableModel) memTable.getModel()).setDataVector(mrows.toArray(new Object[0][]), cols.toArray());
-        memTable.getColumnModel().getColumn(0).setPreferredWidth(110);
-        memNote.setText(error != null ? "  Invalid memory configuration: " + error
-                : sim == null ? "  No simulation loaded: showing the initial memory image." : "  Memory at the end of cycle " + sim.cycle + ".");
+        ((DefaultTableModel) memTable.getModel()).setDataVector(mrows.toArray(new Object[0][]), cols.toArray());
+        memTable.getColumnModel().getColumn(0).setPreferredWidth(130);
+        memCard.sub.setText(error != null ? "Invalid memory configuration: " + error
+                : sim == null ? memory.length + " bytes · initial image (no simulation loaded)" : memory.length + " bytes · at the end of cycle " + sim.cycle);
+        memCard.sub.setForeground(error != null ? Ui.RED : Ui.TEXT3);
     }
 }

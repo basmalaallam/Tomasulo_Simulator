@@ -29,13 +29,19 @@ java -cp out tomasulo.gui.Main
 
 ## The window
 
-| Tab | What it shows |
+It looks like the web version: the same dark theme, a top bar (program, mode,
+status), a menu on the left and one page at a time.
+
+| Page | What it shows |
 |---|---|
-| Simulation | Mode (Tomasulo / regular pipeline), Start/Reset, previous/next cycle, play, run to end, go to a cycle. Instruction status table, register file (value and Qi), reservation stations and load/store buffers (or the pipeline stages), instruction queue, CDB, memory ports, branch predictor, and what happened in the cycle. Inner tabs: a cycle-by-cycle timeline (like the Tutorial 2 tables) and the full event log. |
-| Program | Assembly editor, open/save a file, parser messages with line numbers, the 20 test programs (double-click to load one with its registers, memory and settings). |
-| Configuration | Latencies, station counts, queue size, cache (size, block size, hit latency, miss penalty), memory size and fill (course values by default), seed, predictor start state (11 by default), cycle limit, initial registers and memory values. Press **Apply**. |
+| Simulator workspace | Mode switch (Tomasulo / regular pipeline), Start/Reset, previous/next cycle, run/pause with speed, run to end, cycle slider. KPI tiles (cycle, completed, CPI, stalled, cache, branches). Timing table (one column per cycle, Tutorial 2 style) and the Issue / Execute / Write table. Reservation stations and load/store buffers (or the pipeline stages), instruction queue, CDB, memory ports, branch predictor, FP/integer registers with Qi, event log. |
+| Program editor | Assembly editor with line numbers, open/save a file, load an example, parser messages. |
+| Configuration | Latencies, station counts, queue size, cache, memory size and fill (course values by default), seed, predictor start state (11 by default), cycle limit, initial registers and memory values. Press **Apply**. |
 | Cache & memory | Cache lines (block, address range, LRU info, hits) and main memory as hex bytes, binary bits, or double / dword / word values. |
 | Performance | Statistics of the current run, and Tomasulo vs. the regular pipeline on the same program. |
+| Test programs | The 20 test programs (double-click to load one with its registers, memory and settings). |
+
+Keyboard: Space = run/pause, → = next cycle, ← = previous cycle.
 
 Going back one cycle runs the program again from cycle 0 up to the previous
 cycle. The simulation is deterministic, so this gives exactly the same state.
@@ -55,7 +61,7 @@ cycle. The simulation is deterministic, so this gives exactly the same state.
 | `TomasuloEngine.java` | Tomasulo: write result → execute → issue → fetch each cycle; one CDB, two memory ports, Lecture 13 address clashes, no speculation |
 | `PipelineEngine.java` | Regular IF/ID/EX/MEM/WB pipeline with forwarding and pipelined FP units |
 | `Examples.java` | The 20 built-in test programs and their expected results |
-| `gui/*.java` | The Swing window (one class per tab) |
+| `gui/*.java` | The Swing window: `Ui.java` (colours and reusable pieces: cards, buttons, tables), `Main.java` (top bar, menu), one class per page |
 
 The Java files follow the TypeScript files one to one (`TomasuloEngine.java` ↔
 `src/engine/tomasulo/tomasulo.ts`, and so on), with the same method names and comments.
@@ -91,6 +97,6 @@ If the TypeScript engine changes, run `npm run java:scenarios` again and then `t
 
 ## Differences from the web version
 
-* The GUI is simpler (standard Swing tables instead of the web pages); it shows the same information.
+* The window uses the same design but is built from Swing tables, so it is a little simpler (for example no Gantt-bar timeline; the timing table shows the same cycles).
 * Settings are not saved between runs (the web version keeps them in the browser), so the old saved-settings migration does not exist here.
 * Configuration fields are whole numbers (`int`); a value like `2.5` is rejected when you press Apply ("must be a whole number"), as in the web version.
