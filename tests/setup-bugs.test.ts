@@ -125,6 +125,37 @@ describe('Bug 2: saved settings with the obsolete official preset', () => {
     expect(out2.config!.latencies.fpMul).toBe(4);
   });
 
+  it('a custom program that uses the same four values keeps them (version 3)', () => {
+    const state = { ...oldOfficialState(), activeExampleId: null, source: 'L.D F0, 0(R0)\nL.D F2, 24(R0)\n' };
+    const before = JSON.parse(JSON.stringify(state));
+    const out = migratePersisted(state, 3);
+    expect(out.config!.initialMemory).toEqual(OBSOLETE_OFFICIAL_MEMORY);
+    expect(out.config!.randomMemory).toBe('double');
+    expect(out).toEqual(before);
+    expect(migratePersisted(out, 3)).toEqual(out); // idempotent
+  });
+
+  it('a custom program from version 2 keeps the values (only the v3 course-mode rule applies)', () => {
+    const state = { ...oldOfficialState(), activeExampleId: null, source: 'L.D F0, 8(R0)\n' };
+    const out = migratePersisted(state, 2);
+    expect(out.config!.initialMemory).toEqual(OBSOLETE_OFFICIAL_MEMORY);
+    expect(out.config!.randomMemory).toBe('course');
+  });
+
+  it('the official example edited by the user is not treated as the preset', () => {
+    // even if activeExampleId were still 'official', a different program text keeps the values
+    const state = { ...oldOfficialState(), source: official.code.replace('#32', '#24') };
+    expect(migratePersisted(state, 3).config!.initialMemory).toEqual(OBSOLETE_OFFICIAL_MEMORY);
+    // and the official text loaded from a file (activeExampleId cleared) keeps them too
+    const fromFile = { ...oldOfficialState(), activeExampleId: null };
+    expect(migratePersisted(fromFile, 3).config!.initialMemory).toEqual(OBSOLETE_OFFICIAL_MEMORY);
+  });
+
+  it('the official example saved with Windows line endings is still recognised', () => {
+    const state = { ...oldOfficialState(), source: official.code.replace(/\n/g, '\r\n') };
+    expect(migratePersisted(state, 3).config!.initialMemory).toEqual([]);
+  });
+
   it('only the exact preset is recognised', () => {
     expect(isObsoleteOfficialMemory(OBSOLETE_OFFICIAL_MEMORY)).toBe(true);
     expect(isObsoleteOfficialMemory([])).toBe(false);

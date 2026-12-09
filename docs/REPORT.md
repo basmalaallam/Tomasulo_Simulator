@@ -248,7 +248,7 @@ The engine is tested without the GUI (Vitest):
 | `memory-cache.test.ts` | 16 | byte layout, every width, range errors, overlap, random memory option (P), hit/miss timing (L), LRU, busy-block protection, 1-line cache, every arrow of the lecture 2-bit predictor diagram |
 | `compliance.test.ts` | 119 | tests A–T from the correction list (below) |
 | `clarifications.test.ts` | 15 | updated clarifications: memory starts with 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 (exact bytes, both architectures), a store 3.00 → 6.00 writes the bytes of 6.00, FP registers display 4.00, preloaded R and F registers, one-branch loop with the loop index updated by an integer instruction, empty cache |
-| `setup-bugs.test.ts` | 19 | course memory size (64 and 79 bytes rejected, 80 and 1024 accepted, other modes keep 64, every entry path refuses a partial image); saved-settings migration (fresh defaults, obsolete official preset from versions 2 and 3, custom values kept, idempotent, input not modified) |
+| `setup-bugs.test.ts` | 23 | course memory size (64 and 79 bytes rejected, 80 and 1024 accepted, other modes keep 64, every entry path refuses a partial image); saved-settings migration (fresh defaults, obsolete official preset from versions 2 and 3, custom values kept, a custom or edited program with the same four values keeps them, Windows line endings, idempotent, input not modified) |
 | `audit-scenarios.test.ts` | 24 | delayed stores with a younger overwrite (FP and integer, slow producers), misaligned accesses spanning two blocks (LRU, other port busy, 1-line cache), exact 64-bit integers (LD/SD, ADDI/SUBI, wrap-around, LW/SW), input limits (parser, configuration) |
 
 Compliance tests:
@@ -285,7 +285,7 @@ At the end of each run:
 
 ## 16. Results
 
-Test run: **206 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
+Test run: **210 tests passed** (full log in `docs/test-results.txt`). `npm run build` (type check + production build) succeeds.
 
 Cycles for every built-in program with the default configuration, measured by the simulator:
 
@@ -333,16 +333,16 @@ Cycles for every built-in program with the default configuration, measured by th
 | Pipeline WB conflicts | Only one register write per cycle; the younger instruction waits in MEM (shown as a stall) |
 | Integers | R registers are **exact 64-bit two's-complement integers** (JavaScript BigInt), as in MIPS64 (Lectures 1–3, slide 25). LD/SD copy all 64 bits exactly; LW sign-extends 32 bits to 64; SW stores the low 32 bits; ADDI/SUBI wrap around at 64 bits like the hardware. Values typed by the user (immediates, offsets, initial registers and memory in Configuration) must be within ±(2⁵³ − 1) and are rejected with an error otherwise, never rounded. |
 | Safety | The run stops after a cycle limit (default 5000) with a message |
-| Saved settings | The GUI saves its settings in the browser (version 4). On load, `store/migrate.ts` upgrades older saves step by step: v1 → defaults; v2 → course memory; v3 → the obsolete official preset (X = 1.5, 2.5, 3.5, 4.5 at 0, 8, 16, 24) is removed so the official example uses the course memory. Other settings and custom memory values are kept, and running the migration twice gives the same result. |
+| Saved settings | The GUI saves its settings in the browser (version 4). On load, `store/migrate.ts` upgrades older saves step by step: v1 → defaults; v2 → course memory; v3 → the obsolete official preset (X = 1.5, 2.5, 3.5, 4.5 at 0, 8, 16, 24) is removed so the official example uses the course memory. This happens only when the save is the unedited official example (it is the selected example and its program text is the official code); a custom program that uses the same four values keeps them. Other settings and custom memory values are kept, and running the migration twice gives the same result. |
 
 ## 18. Limitations
 
 * No reorder buffer: instructions after an unresolved branch issue but do not execute, as the project allows. This costs some performance on branch-heavy code.
 * The cache stores tags only and reads data from memory, which gives the same result under write-through. Write-back is not offered.
 * Integer registers are full 64-bit, but values the user *types* (immediates, offsets, Configuration values) are limited to ±(2⁵³ − 1); larger values are rejected. A larger value can still be placed in memory as two 32-bit words and loaded with LD. ADDI/SUBI overflow wraps around instead of raising an exception.
-* The saved-settings migration recognises the obsolete official preset only by its exact four values (1.5, 2.5, 3.5, 4.5 as doubles at 0, 8, 16, 24). A user who typed exactly those four values on purpose in an older version will see them replaced by the course memory once.
+* The saved-settings migration removes the obsolete official preset only when the save is the unedited official example with exactly those four values. If a user had kept the unedited official program selected and typed exactly 1.5, 2.5, 3.5, 4.5 at 0, 8, 16, 24 on purpose, those values are replaced by the course memory once; any edit to the program, or any other program, keeps them.
 * The GUI keeps a snapshot of every cycle in memory. This is fine for course-sized programs and the 5000-cycle limit.
 
 ## 19. Conclusion
 
-The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 206 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
+The simulator models Tomasulo's algorithm with renaming, one CDB with oldest-first arbitration, configurable stations and latencies, a fully associative LRU cache with two memory ports on different blocks, Lecture 13 address-clash handling, and a 2-bit predictor (starting at 11) without speculation. A regular pipeline with forwarding and pipelined FP units gives a baseline and a Tutorial 2 style timing table. 210 automated tests pass. They include cycle-by-cycle invariants and a differential check of both engines against a sequential reference on every example and on 40 random programs.
