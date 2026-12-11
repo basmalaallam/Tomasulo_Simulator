@@ -1,0 +1,2 @@
+FAIL zero cache block is rejected without an unchecked exception: java.lang.ArithmeticException: / by zero
+INDEPENDENT AUDIT: 256 passed, 1 failed, 257 scenarios

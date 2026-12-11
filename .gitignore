@@ -4,3 +4,4 @@ out-test/
 .test-*/
 Tomasulo.jar
 runtime/
+startup-*.log
