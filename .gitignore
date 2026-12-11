@@ -1,6 +1,6 @@
-node_modules
-dist
-*.log
-.DS_Store
-*.tsbuildinfo
-tools/java-check/recorded-inputs.jsonl
+out/
+out-test/
+.build-*/
+.test-*/
+Tomasulo.jar
+runtime/
